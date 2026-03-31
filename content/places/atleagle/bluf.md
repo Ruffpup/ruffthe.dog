@@ -7,7 +7,7 @@ jobTitle: Puppy
 name: Ruff
 bio: true
 icon: ":dog:"
-slug: 'bluf-night'
+slug: 'bluf'
 ---
 
 # You met Ruff at BLUF Night 🐾
