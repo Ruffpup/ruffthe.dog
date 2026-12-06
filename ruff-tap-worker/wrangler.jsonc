@@ -15,5 +15,21 @@
       "binding": "RUFF_KV",
       "id": "cc58a26addc147f8b1056c3e7f8ee9e4"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BEACON_STATE",
+        "class_name": "BeaconState"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v2-beacon-state",
+      "new_sqlite_classes": [
+        "BeaconState"
+      ]
+    }
   ]
 }

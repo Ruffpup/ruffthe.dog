@@ -1,83 +1,24 @@
+import { beaconCall } from "./beacon-client.js";
+export { BeaconState } from "./beacon-state.js";
+
+const FALLBACK_URL="https://ruffthe.dog/places/tap/";
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url)
-    const FALLBACK_URL = "https://ruffthe.dog/places/tap/"
-
-    async function incrementKV(env, key) {
-      const current = parseInt((await env.RUFF_KV.get(key)) || "0", 10)
-      await env.RUFF_KV.put(key, String(current + 1))
+  async fetch(request,env) {
+    const path=new URL(request.url).pathname;
+    if (path==="/tap/status" || path==="/tap-test/status") {
+      // Keep the status endpoint available but do not expose live locations or scan times.
+      return new Response("Ruff Beacon is online",{headers:{"content-type":"text/plain; charset=utf-8","cache-control":"no-store"}});
     }
-
-    async function trackScan(env, selection) {
-      const { cityKey, venueKey, eventKey, currentUrl, currentLabel } = selection
-      const lastScanAt = new Date().toISOString()
-
-      const tasks = [
-        incrementKV(env, "all_scan_total"),
-        incrementKV(env, "session_scan_total"),
-        env.RUFF_KV.put("last_scan_at", lastScanAt),
-        env.RUFF_KV.put("last_scan_url", currentUrl),
-        env.RUFF_KV.put("last_scan_label", currentLabel)
-      ]
-
-      if (cityKey) {
-        tasks.push(incrementKV(env, `all_scan_city_${cityKey}`))
-        tasks.push(incrementKV(env, `session_scan_city_${cityKey}`))
-        tasks.push(env.RUFF_KV.put("last_scan_city", cityKey))
-      }
-
-      if (cityKey && venueKey) {
-        tasks.push(incrementKV(env, `all_scan_venue_${cityKey}_${venueKey}`))
-        tasks.push(incrementKV(env, `session_scan_venue_${cityKey}_${venueKey}`))
-        tasks.push(env.RUFF_KV.put("last_scan_venue", `${cityKey}:${venueKey}`))
-      }
-
-      if (cityKey && venueKey && eventKey) {
-        tasks.push(incrementKV(env, `all_scan_event_${cityKey}_${venueKey}_${eventKey}`))
-        tasks.push(incrementKV(env, `session_scan_event_${cityKey}_${venueKey}_${eventKey}`))
-        tasks.push(env.RUFF_KV.put("last_scan_event", `${cityKey}:${venueKey}:${eventKey}`))
-      }
-
-      await Promise.all(tasks)
+    if (!["GET","HEAD"].includes(request.method)) return new Response("Method not allowed",{status:405});
+    try {
+      const selection=request.method==="HEAD"?(await beaconCall(env,"status")).selection:await beaconCall(env,"scan");
+      return new Response(null,{status:302,headers:{location:selection.currentUrl,"cache-control":"no-store"}});
+    } catch {
+      console.error("Beacon scan service unavailable; redirecting without counting");
+      // No legacy counter writes after cutover. Preserve an available NFC redirect.
+      let target=FALLBACK_URL;
+      try {const old=await env.RUFF_KV.get("current_url");if(old?.startsWith("https://ruffthe.dog/places/")) target=old;} catch {}
+      return new Response(null,{status:302,headers:{location:target,"cache-control":"no-store"}});
     }
-
-    if (url.pathname === "/tap/status" || url.pathname === "/tap-test/status") {
-      const [currentLabel, currentUrl, lastScanAt] = await Promise.all([
-        env.RUFF_KV.get("current_label"),
-        env.RUFF_KV.get("current_url"),
-        env.RUFF_KV.get("last_scan_at")
-      ])
-
-      return new Response(
-        `Ruff Beacon Status
-Current redirect: ${currentLabel || "🐾 Tap Fallback"}
-URL: ${currentUrl || FALLBACK_URL}
-Last scan (Zulu): ${lastScanAt || "None"}`,
-        { headers: { "content-type": "text/plain; charset=utf-8" } }
-      )
-    }
-
-    const [currentUrl, cityKey, venueKey, eventKey, currentLabel] = await Promise.all([
-      env.RUFF_KV.get("current_url"),
-      env.RUFF_KV.get("current_city"),
-      env.RUFF_KV.get("current_venue"),
-      env.RUFF_KV.get("current_event"),
-      env.RUFF_KV.get("current_label")
-    ])
-
-    const resolvedUrl = currentUrl || FALLBACK_URL
-    const resolvedLabel = currentLabel || "🐾 Tap Fallback"
-
-    ctx.waitUntil(
-      trackScan(env, {
-        cityKey,
-        venueKey,
-        eventKey,
-        currentUrl: resolvedUrl,
-        currentLabel: resolvedLabel
-      })
-    )
-
-    return Response.redirect(resolvedUrl, 302)
   }
-}
+};

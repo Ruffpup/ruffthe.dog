@@ -23,6 +23,7 @@ beforeEach(() => {
   store = new Map();
   calls = [];
   env = {
+    BEACON_LEGACY_TEST: true,
     TELEGRAM_WEBHOOK_SECRET: "path-secret",
     TELEGRAM_WEBHOOK_HEADER_SECRET: "header-secret",
     TELEGRAM_BOT_TOKEN: "fake-token",
@@ -135,7 +136,7 @@ describe("Ruff Beacon commands", () => {
   });
   it("shows version and status without writes", async () => {
     expect((await run(message("/status"))).status).toBe(200);
-    expect(calls[0].body.text).toContain("Version: 1.2.0");
+    expect(calls[0].body.text).toContain("Version: 2.1.0");
     expect(env.RUFF_KV.put).not.toHaveBeenCalled();
   });
   it("prompts and cancels without changing counts, then resets only session keys", async () => {

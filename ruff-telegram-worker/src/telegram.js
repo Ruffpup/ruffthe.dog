@@ -4,10 +4,7 @@ export function createTelegram(env) {
       `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,
       {
         method: "POST",
-        headers: {
-          "content-type": "application/json"
-        },
-        body: JSON.stringify(body)
+        ...(body instanceof FormData ? {body} : {headers:{"content-type":"application/json"},body:JSON.stringify(body)})
       }
     )
 
@@ -82,5 +79,12 @@ export function createTelegram(env) {
       text
     })
 
-  return { sendMessage, editMessage, answerCallback }
+  const sendDocument = (chatId, csv, caption) => {
+    const form = new FormData()
+    form.append("chat_id",String(chatId))
+    form.append("document",new Blob([csv],{type:"text/csv;charset=utf-8"}),"ruff-beacon-stats.csv")
+    form.append("caption",caption)
+    return telegram("sendDocument",form)
+  }
+  return { sendMessage, editMessage, answerCallback, sendDocument }
 }

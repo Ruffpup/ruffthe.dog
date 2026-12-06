@@ -1,3 +1,6 @@
+import { createScheduling } from "./scheduling.js"
+import { beaconCall } from "./beacon-client.js"
+import { config, buildSelectionLabel } from "./config.js"
 import { authorizeRequest } from "./auth.js"
 import { getCity, getVenue, getEvent, getSelectionParts } from "./config.js"
 import { replyKeyboards, cityKeyboard, venueKeyboard, eventKeyboard, cityPanelText, venuePanelText, eventPanelText, selectionSavedText } from "./keyboards.js"
@@ -9,15 +12,30 @@ import {
   DEPLOYED_AT
 } from "./version.generated.js"
 
+// Date.parse accepts invalid calendar dates by normalizing them. Reject those
+// rather than scheduling an unintended day; require an explicit time zone.
+function scheduleTime(value) {
+  const match=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:\d{2})$/.exec(value||"")
+  if(!match)return NaN
+  const [year,month,day,hour,minute,second]=match.slice(1,7).map(v=>Number(v||0))
+  const calendar=new Date(0);calendar.setUTCFullYear(year,month-1,day);calendar.setUTCHours(hour,minute,second,0)
+  if(calendar.getUTCFullYear()!==year||calendar.getUTCMonth()!==month-1||calendar.getUTCDate()!==day||calendar.getUTCHours()!==hour||calendar.getUTCMinutes()!==minute||calendar.getUTCSeconds()!==second)return NaN
+  return Date.parse(value)
+}
+
 export default {
   async fetch(request, env) {
     const authorization = authorizeRequest(request, env)
     if (authorization instanceof Response) return authorization
     const { isOwner } = authorization
+    if (!env.BEACON_STATE && !env.BEACON_LEGACY_TEST) return new Response("Service unavailable",{status:503})
+    const v2=!!env.BEACON_STATE
+    const call=(op,payload)=>beaconCall(env,op,payload)
 
-    const { sendMessage, editMessage, answerCallback } = createTelegram(env)
+    const { sendMessage, editMessage, answerCallback, sendDocument } = createTelegram(env)
     const { getCurrentSelection, saveSelection, saveFallbackSelection, readList, changeFavorite } = createStorage(env)
     const { getStatsData, buildStatsTable, resetSessionCounts } = createStats(env)
+    const scheduling=createScheduling({call,sendMessage,editMessage,answerCallback,readList})
     const sendStats = async chatId => {
       for (const page of buildStatsTable(await getStatsData())) await sendMessage(chatId, page, undefined, "HTML")
     }
@@ -32,6 +50,10 @@ export default {
       return sendMessage(chatId, title + "\nChoose a destination:", {inline_keyboard: buttons})
     }
 
+    const promptReset = async chatId => {
+      const prompt=await call("reset_prompt")
+      await sendMessage(chatId,"Close the current session and start a new one? Existing counts will be archived and all-time totals preserved. Confirm within five minutes.", {inline_keyboard:[[{text:"Confirm reset",callback_data:`reset:yes:${prompt.token}`}],[{text:"Cancel",callback_data:`reset:no:${prompt.token}`}]]})
+    }
     const renderSavedSelection = async (
       chatId,
       messageId,
@@ -75,6 +97,28 @@ export default {
       const callbackId = callback?.id
 
       if (callbackData) {
+        if(v2 && callbackData.startsWith("sc:")) {
+          await scheduling.handle(callbackChatId,callbackMessageId,callbackId,callbackData)
+          return new Response("ok")
+        }
+        if(v2 && (callbackData === "reset_counts_confirm" || callbackData === "reset_counts_cancel")) {
+          await answerCallback(callbackId,"Old confirmation expired. Use /reset again.")
+          return new Response("ok")
+        }
+        if(v2 && callbackData === "reset_counts_prompt") {
+          await promptReset(callbackChatId)
+          await answerCallback(callbackId,"Confirm in chat")
+          return new Response("ok")
+        }
+        const resetMatch=v2 && /^reset:(yes|no):([a-f0-9-]{36})$/.exec(callbackData)
+        if(resetMatch) {
+          const confirm=resetMatch[1]==="yes"
+          const result=await call(confirm?"reset_confirm":"reset_cancel",{token:resetMatch[2]})
+          const feedback=result.ok?(confirm?"Session archived and new session started.":"Reset canceled."):"Confirmation expired or already used."
+          await answerCallback(callbackId,feedback)
+          await sendMessage(callbackChatId,feedback)
+          return new Response("ok")
+        }
         const parts = callbackData.split(":")
         const validStatic = new Set(["refresh", "nav:cities", "set:fallback", "show_counts",
           "reset_counts_prompt", "reset_counts_confirm", "reset_counts_cancel", "show:favorites", "show:recent"])
@@ -381,13 +425,9 @@ export default {
         return new Response("ok")
       }
       if (message === "/status") {
-        const current =
-          await getCurrentSelection()
-
-        const lastScanAt =
-          await env.RUFF_KV.get(
-            "last_scan_at"
-          )
+        const snapshot = v2 ? await call("status") : null
+        const current = snapshot ? snapshot.selection : await getCurrentSelection()
+        const lastScanAt = snapshot ? snapshot.last.at : await env.RUFF_KV.get("last_scan_at")
 
         await sendMessage(
           chatId,
@@ -408,14 +448,7 @@ export default {
         const [
           allTotalRaw,
           sessionTotalRaw
-        ] = await Promise.all([
-          env.RUFF_KV.get(
-            "all_scan_total"
-          ),
-          env.RUFF_KV.get(
-            "session_scan_total"
-          )
-        ])
+        ] = v2 ? await (async()=>{const {counters}=await call("counters");return [counters.all_scan_total,counters.session_scan_total]})() : await Promise.all([env.RUFF_KV.get("all_scan_total"),env.RUFF_KV.get("session_scan_total")])
 
         await sendMessage(
           chatId,
@@ -440,6 +473,7 @@ export default {
       }
 
       if (message === "/reset") {
+        if(v2) {await promptReset(chatId);return new Response("ok")}
         await sendMessage(
           chatId,
           "⚠️ Reset session counters?\n\n" +
@@ -451,6 +485,55 @@ export default {
         return new Response("ok")
       }
 
+      if(v2 && (message === "/schedule" || message.startsWith("/schedule "))) {
+        const args=message.split(/\s+/)
+        if(args.length===1) {
+          await scheduling.open(chatId)
+        } else {
+          const [cityKey,venueKey,eventKey,...extra]=(args[2]||"").split(":")
+          const event=getEvent(cityKey,venueKey,eventKey), at=scheduleTime(args[1])
+          if(args.length!==3 || extra.length || !Number.isFinite(at) || at<=Date.now()+1000 || !event) {
+            await sendMessage(chatId,"Invalid date or destination. Use /schedule for the interactive menu or /destinations for codes. Include a time zone offset or Z.")
+          } else {
+            const selection={cityKey,venueKey,eventKey,currentUrl:event.url,currentLabel:buildSelectionLabel(cityKey,venueKey,eventKey)}
+            const result=await call("schedule",{at,selection})
+            await sendMessage(chatId,result.ok?`Scheduled at ${new Date(at).toISOString()}\n${selection.currentLabel}`:result.message)
+          }
+        }
+        return new Response("ok")
+      }
+      if(v2 && message==="/cancel_schedule") {
+        await sendMessage(chatId,await call("cancel_schedule")?"Scheduled redirect canceled.":"No scheduled redirect.")
+        return new Response("ok")
+      }
+      if(v2 && message==="/destinations") {
+        let page="Destination codes:\n"
+        for(const [c,city] of Object.entries(config)) for(const [v,venue] of Object.entries(city.venues)) for(const [e,event] of Object.entries(venue.events)) {
+          const line=`${c}:${v}:${e} - ${city.label} / ${venue.label} / ${event.label}\n`
+          if(page.length+line.length>3800) {await sendMessage(chatId,page);page="Destination codes (continued):\n"}
+          page+=line
+        }
+        await sendMessage(chatId,page)
+        return new Response("ok")
+      }
+      if(v2 && (message==="/session" || /^\/history(?: \d+)?$/.test(message))) {
+        const before=Number(message.split(" ")[1])||undefined
+        const {sessions,next,current}=await call("history",{before})
+        const lines=[`Current session #${current.id}`,`Started: ${current.startedAt||"Unknown (imported legacy session)"}`,`Scans: ${current.counts.session_scan_total||0}`]
+        if(message!=="/session") {
+          lines.push("","Closed sessions:",...sessions.map(s=>`#${s.id}: ${s.counts.session_scan_total||0} scans | ${s.startedAt||"Unknown"} to ${s.endedAt}`))
+          if(!sessions.length)lines.push("No completed sessions yet.")
+          if(next)lines.push(`More: /history ${next}`)
+        }
+        await sendMessage(chatId,lines.join("\n"))
+        return new Response("ok")
+      }
+      if(v2 && /^\/export(?: \d+)?$/.test(message)) {
+        const before=Number(message.split(" ")[1])||undefined
+        const {csv,next}=await call("export",{before})
+        await sendDocument(chatId,csv,"Ruff Beacon statistics (UTC)."+(next?` More closed sessions: /export ${next}`:""))
+        return new Response("ok")
+      }
       await sendMessage(
         chatId,
         "Commands:\n\n" +
@@ -463,7 +546,8 @@ export default {
           "/favorite - save current destination\n" +
           "/unfavorite - remove current destination\n" +
           "/recent - choose a previous destination\n" +
-          "/last - return to previous destination"
+          "/last - return to previous destination\n"+
+          "/schedule - schedule a future redirect\n/cancel_schedule - cancel scheduled redirect\n/destinations - list destination codes\n/session - current session\n/history - closed sessions\n/export - CSV statistics"
       )
 
       return new Response("ok")

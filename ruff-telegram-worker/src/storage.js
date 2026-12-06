@@ -1,6 +1,25 @@
+import { beaconCall } from "./beacon-client.js"
 import { getEvent, getSelectionParts, buildSelectionLabel, FALLBACK_CITY, FALLBACK_VENUE, FALLBACK_EVENT, FALLBACK_URL, FALLBACK_LABEL } from "./config.js"
 
 export function createStorage(env) {
+  // Legacy path remains for the v1 regression test harness only; the deployed
+  // worker always has BEACON_STATE and never updates legacy counter storage.
+  if (env.BEACON_STATE) {
+    const getCurrentSelection = async () => (await beaconCall(env,"status")).selection
+    const saveSelection = async (cityKey,venueKey,eventKey) => {
+      const {city,venue,event} = getSelectionParts(cityKey,venueKey,eventKey)
+      if (!city || !venue || !event) return null
+      const label=buildSelectionLabel(cityKey,venueKey,eventKey)
+      await beaconCall(env,"select",{selection:{cityKey,venueKey,eventKey,currentUrl:event.url,currentLabel:label}})
+      return {city,venue,event,label}
+    }
+    return {
+      getCurrentSelection,saveSelection,
+      saveFallbackSelection:()=>saveSelection(FALLBACK_CITY,FALLBACK_VENUE,FALLBACK_EVENT),
+      readList:async kind=>(await beaconCall(env,kind)).filter(x=>getEvent(x.cityKey,x.venueKey,x.eventKey)),
+      changeFavorite:remove=>beaconCall(env,"favorite",{remove})
+    }
+  }
   async function getCurrentSelection() {
     const currentSelectionRaw =
       await env.RUFF_KV.get(

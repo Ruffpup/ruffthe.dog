@@ -52,6 +52,7 @@ const replyKeyboards = {
 
 
 replyKeyboards.postSelection.inline_keyboard.push([{text: "⭐ Favorites", callback_data: "show:favorites"}, {text: "🕓 Recent", callback_data: "show:recent"}])
+replyKeyboards.postSelection.inline_keyboard.push([{text: "📅 Schedule Redirect", callback_data: "sc:start"}])
 const chunkButtons = (
   buttons,
   size = 2
@@ -101,6 +102,7 @@ const cityKeyboard = () => {
     }))
 
   return buildKeyboard(buttons, [
+    [{text: "📅 Schedule Redirect", callback_data: "sc:start"}],
     [{text: "⭐ Favorites", callback_data: "show:favorites"}, {text: "🕓 Recent", callback_data: "show:recent"}],
     [
       {

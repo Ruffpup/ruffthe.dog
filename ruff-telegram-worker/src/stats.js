@@ -1,3 +1,4 @@
+import { beaconCall } from "./beacon-client.js"
 import { config, FALLBACK_LABEL } from "./config.js"
 
 function escapeHtml(text = "") {
@@ -50,6 +51,11 @@ function sumCounterMap(
 
 export function createStats(env) {
   async function getStatsData() {
+    if (env.BEACON_STATE) {
+      const {counters,last}=await beaconCall(env,"counters")
+      const values={...counters,last_scan_at:last.at,last_scan_label:last.label,last_scan_url:last.url}
+      return createStats({RUFF_KV:{get:async key=>Array.isArray(key)?new Map(key.map(k=>[k,values[k]??null])):values[key]??null}}).getStatsData()
+    }
     const stats = {
       allTime: {
         total: 0,
