@@ -1,53 +1,36 @@
 ---
-title: "Goodbye, for Now"
-subtitle: "An ocean between us doesn’t make saying goodbye any easier, but it does make every moment together matter more."
-summary: "After two weeks together in Atlanta and Augusta, saying goodbye to Kuma reminded me that distance may hurt, but the bond between us continues to grow stronger."
-date: 2026-09-04
+title: "When the Zoomies are too much"
+subtitle: "When event after event leaves no room to recover, even a chaos corgi has to put the zoomies on pause."
+summary: "After weeks of back-to-back events, exhaustion finally caught up with Ruff, offering a reminder that rest, boundaries, and saying no are necessary parts of staying connected to the community."
+date: 2026-09-11
 cardimage: blog38_card.jpeg
 featureimage: blog38.jpeg
-caption: "Goodbyes never seem to get easier, even when you know they’re only for now."
-slug: "goodbye-for-now"
-alt: "Ruff reflecting on saying goodbye after spending two weeks with Kuma in the United States."
+caption: "Even a chaos corgi needs time to pause the zoomies, rest, and recharge."
+slug: "when-the-zoomies-are-too-much"
+alt: "Ruff reflecting on event burnout and the need to rest after several busy weekends."
 tags:
-  - long distance relationship
-  - kuma
-  - alpha
-  - pup play
-  - chosen family
-  - relationships
-  - atlanta
-  - georgia pup
-  - personal growth
-  - confidence
-  - unapologeticallypuppy
+- event burnout
+- event drop
+- self-care
+- rest
+- boundaries
+- pup play
+- chosen family
+- community
+- personal growth
+- unapologeticallypuppy
 authors:
-  - Ruff: ruff_face.png
+- Ruff: ruff_face.png
 ---
 
-One of the things that you don’t often hear about long-distance relationships is that it never gets easier saying goodbye for now. It’s strange because you know the goodbye is only temporary, and yet it still hurts as if it were more long-term. You know there will still be Telegram messages, video calls, another flight to see one another, but none of that seems to matter in the moment of saying goodbye. There is still that sorrow when you board the bus back to the airport and board the plane, watching your second home disappear below the clouds as the plane takes off.
+Over the last week I’ve felt unusually sleepy and drained. In fact so much so yesterday that I slept the entire day. Since the beginning of August I’ve had something happening just about every weekend; ALP, KDS, Dog days and the contest, a visit from Alpha and now this weekend Southeast Black & Blue weekend. Although every event has been memorable, the lack of recovery time appears to be catching up with me.
 
-Long-distance relationships seem to find a way of creating their own “normal.” There are messages throughout the day, memes shared from funny moments, making plans across time zones, and looking forward to the next adventure. The distance itself becomes familiar. We each have our separate lives despite being 4,000 + miles apart, but there are still shared experiences. Remembering things we did together, sharing a moment from our normal day. But being together interrupts the distance in the best possible way. For the duration of the visit, you no longer have to factor distance or a 5-hour time difference into the equation. You’re simply there, together.
+I’ve not really had time, I think, to process event drop and it’s started to look more like event burnout. While event drop can have similar signs of sleepiness, depression and difficulty concentrating, event burnout can add low motivation, feeling overwhelmed by upcoming plans, and wanting time alone instead of a more social vibe.
 
-That’s what makes returning to normal that much harder. We talk a lot about event drop. That depression you fall into after a significant event. Over the last month, I’ve not yet had the time for that drop to happen. I was busy with Atlanta Leather Pride, then the Georgia Pet, Pup and Handler contest, then a week exclusively with Kuma. It’s hitting now as I journey back home. While ALP and the GAPPaH contest were significant events, the real fun I had was spending time with Alpha. Time at the contest, a trip to the Aquarium, shooting guns on the range with friends, it all adds up to a fun and memorable week, waking up with one another in the same bed and experiencing things in person vs. through a screen.
+I’ve heard this from a few others as well. We have a hard time saying no. We are asked to attend as presenters, we are there for visibility and we are there generally to have fun. However, that all adds up. We’ve not had a weekend at home in months, have not had a chance to catch up on sleep from late-night events, and the fatigue has a cumulative effect.
 
-It was amazing to have the chance to introduce Kuma to my world. To have him meet my friends. To get their approval for the man I talk so much about. The emotional point, however, isn’t that we did all the things, but rather that for a little while, an ocean between us was not an issue.
+For me, I’ve reached that point. I’m super excited to be a featured presenter at this weekend’s SEBB Black & Blue weekend. It’s a continuation of all the work I’ve put in to be a part of my community more. I absolutely enjoy teaching, and my repertoire has definitely increased in the last year. I feel like I’ve become the kind of person I wish I’d had in my life when I first started exploring. I’ve got the 101 classes in my menu of classes, but am really proud that I’ve developed some more advanced classes. Don’t get me wrong, there are great things that can come out of a puppy 101 class, but it can also mean that you’ve saturated the events with them. I sometimes feel a lot of pressure to attend events. I do it because I genuinely enjoy them, but I need to remember that despite being a chaos corgi, I do not have unlimited social battery. I need to pause and see where I might be able to adjust. I need to consider what parts of events are essential and where I can find space to protect my energy.
 
-At some point during the visit, reality hits. You realize how little time remains. For me, that day was Wednesday. I still felt like there was so much more I wanted to do. Places for him to experience, cuddle time on the couch watching a TV show or talking for hours. You still try your best to enjoy the moment, but reality quickly sets in when you start to organize the suitcases in preparation to go home. Nothing is really wrong, but every moment starts to feel numbered. I try really hard not to be sad, but eventually the sad Ruff face comes out, and Alpha knows. It’s hard not to feel that depression and disappointment settle in as the final day approaches and you know that, yet again, it’s time for another goodbye.
+Soon, I’m going to be flying to London for a few days before the pack flies to Gran Canaria for fetish week. Although the time will not be completely structured around rest, I should have the opportunity to lounge by the pool, spend some quality time with my chosen family and recover from my busy schedule. The plan over the next two weeks will, however, be structured around resting. After SEBB Black and Blue weekend, I plan on resting and recharging. I will be limiting my time out and if I do choose to go out, will only do so with some close friends. During the week I’m going to be reducing my nonessential plans, also going to get packed for Gran Canaria so that’s one less thing I have to stress about. I am also going to work on something that’s extremely hard for many to do, and that’s saying no. I need to remember that saying no doesn’t mean I’m not supporting the community; it’s more saying that I need to prioritize myself and will catch you at the next one.
 
-It was hard this trip because I flew home to London with Alpha. We spent the time watching a movie together on the flight and playing solitaire on the seatback entertainment unit. When we arrived back in London, we spent the day trying to stay awake to stave off jet lag and enjoy our last day together. We said our goodbyes this morning at the bus stop, and slowly the relationship transitioned back to a screen in our hands. The 8.5-hour flight home drops me back into our familiar routine. Texts, photos, stickers, and missing his touch and face.
-
-But why doesn’t it get easier? After this trip, I feel more solid in our connection than I ever have. In 11 days, it will mark our 1-year anniversary of knowing one another. It feels wonderfully like it’s been longer. We have so many wonderful memories that we’ve built. Increasingly tinier hotel rooms in Soho, date nights seeing a movie or grabbing dinner. Cooking biscuits and gravy or Bang Bang chicken for the housemates. I’ve started to realize that the pain I feel when we part ways isn’t that the relationship is failing; it’s that the trust between us and our relationship has grown stronger. In talking with others in similar long-distance pairings, they can confirm that even after years of being together, that pain never really goes away.
-
-What I have learned is that while distance can feel uncertain, every reunion and goodbye becomes another piece of evidence that the relationship can survive the distance. It’s not about trying to convince myself that I’ll never miss him. I can still miss someone but still feel that connection and bond between us. It lives in the collar I wear around my neck, the septum piercings we both got together, and the memories and inside jokes we’ve collected in the last year.
-
-Kuma often calls me his beautiful puppy. It’s given me confidence to live my life more openly and unapologetically. I find myself using “Ruff” more in my interactions with friends, presenting at kink events, and even on my drink order at Starbucks. Through him, I’ve learned to be proud of who I am. More confident in my appearance and allowing things I once hid to come to the surface.
-
-I think that’s why the goodbyes carry so much weight. It’s more than missing someone’s presence. It’s missing that close emotional connection we feel when we are together. But I have to remind myself that the goal isn’t to get good at saying goodbye, or not feeling that tug when I board the plane home. It’s more about remembering that it’s never “goodbye,” but rather “goodbye, for now.” There will be other airplane arrivals, another fun adventure, more waking up next to him in bed and cuddling before we start the day.
-
-The important thing for us to remember in a long-distance relationship is that it will always continue, across an ocean, spanning 5 time zones, and crossing international borders. There will be more adventures, more memories, and his loving arms waiting for me when we meet again.
-
-So today I will miss him. I will let myself feel a little sad as London fades into the horizon and the miles between us start adding up again. I don’t need to convince myself not to feel those feelings or tuck them away inside.
-
-Because this is no longer a goodbye.
-
-It’s see you soon. 
+None of this exhaustion came on suddenly. It’s built up over several weekends, and I chose to power through. Recognizing event burnout early can help find time to respond and make corrections. Rest is not wasted time. It is necessary for us to enjoy events and recover afterwards. I’m learning that lesson the hard way. It caught up with me in a way that my body finally forced me to rest. I will recover and be back to my normal chaos corgi self, but for now, I’m officially putting the zoomies on pause. Keep those tails up, puppers and I’ll see you when I’ve had a nice nap.

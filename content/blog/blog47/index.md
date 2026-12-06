@@ -1,27 +1,67 @@
 ---
-title: "37 Tabs Open, and One Is Playing Music"
-subtitle: "Closing a few tabs, finding my headspace, and letting this chaos corgi dance."
-summary: "A Halloween weekend at camp gives Ruff a chance to recharge, reflect on the tabs open in his life, and make room for Harry, friends, and the music that keeps him grounded."
-date: 2026-11-06
-cardimage: blog47_card.png
-featureimage: blog47.png
-caption: "Some tabs can wait. The music stays on."
-slug: "37-tabs-open-and-one-is-playing-music"
+title: "Belonging Takes More Than a Collar"
+subtitle: "Finding your community starts with hello. Building relationships takes time, trust, and consent."
+summary: "Ruff reflects on finding your place in the pup, pet, and handler community, taking the first step toward connection, and building relationships beyond titles and collars."
+date: 2026-11-13
+cardimage: blog47_card.jpeg
+featureimage: blog47.jpeg
+caption: "A collar can symbolize a relationship, but it can’t do the work of building one."
+slug: "belonging-takes-more-than-a-collar"
 alt: ""
 tags:
   - pet play
   - pup play
   - pup identity
-  - headspace
-  - self-care
-  - ADHD
-  - music
+  - community
+  - belonging
+  - relationships
+  - consent
   - UnapologeticallyPuppy
 authors:
   - Ruff: ruff_face.png
---- 
-I decided to have a bit of self-care this weekend and came up to camp to “work remotely” while I unwind and recharge. Halloween at a gay campground in the South is something special. Everyone likes to decorate their campsites, cabins, and RVs, and there’s a magic in the air that’s electric. Some go over the top. There is someone who has built a whole pirate ship façade on the side of their RV. Others have a spooky graveyard outside their cabin; some of the tent sites even have string lights, lit-up pumpkins, and fun signs. At my cabin, I’ve put up some string lights, a couple of black lights, a ghost projector, and two inflatable decorations. Harry and I are sitting on the patio enjoying the morning sun, having a cup of coffee, and getting a few things wrapped up at the office. The brisk morning is starting to warm now that the sun is out, and at some point I may go for a soak in the hot tub. The first priority is to wrap the workweek up, perhaps a little early, so I can let the fun start this weekend. I’m looking forward to seeing some friends I haven’t seen in some time, eating some good food, doing a fun Halloween hayride, drinking some Halloween shots, and, if I’m lucky, having a little chaos corgi fun.
-As I was working, I noticed something that is a great analogy for where I’m at. I seem to have 37 browser tabs open, and one of them is playing music. There are a couple of tabs open for the actual work I’m doing: some Word documents and spreadsheets that I am reconciling. Then there are a couple of tabs for quick questions, where I came across something in my work and needed to do a little research to figure things out. Then there is a tab or two which we will call aspirational goals: newsletters with interesting articles that I will read at some point when I’ve had enough coffee and become a better person. Then there is the emotional support tab. It’s Amazon, in case I need a little retail therapy or to window-shop for holiday gifts. Of course, there are things that have been sitting in that cart forever, a lot like the browser tabs that I can’t seem to close. Then there are the ancient tabs. Ones that I opened long ago that I can’t seem to close because I might need that information later (spoiler alert: I will not need this information but can’t seem to bring myself to close them). Remnants of things that I never got around to, or tabs that had information on them I found helpful at one point, but I can now no longer remember what I was doing to land there. Finally, there is the music tab. The one that ties this ADHD mess all together. It helps keep me grounded and sane. The soundtrack to my life.
-My life seems to be a bit like this, which is why from time to time it’s good to do some self-care, reset, and close some of those tabs. There are several projects in my life I really want to focus on: helping to get Georgia Kennel Club off and running. We’ve got to get a few events planned through the end of the year. We have the puppy takeover at the Fall Fling at the Georgia RenFaire, and possibly a bowling night or a stroll through the holiday lights at the botanical garden. I also want to focus on getting some other events going in other Georgia cities and helping to bring the pups together. I want to continue to work on #unapologeticallyPuppy and to make it more known around the globe through TikTok and Instagram content. I’ve gotten a really great following on Facebook, Instagram is growing, and TikTok, while new, is starting to take off. I really want people to embrace the philosophy and help to spread the paw-sitive puppy vibes. Then there are the side quests. Little projects and commitments that by themselves aren’t much, but seem to stack up and take a lot of energy to follow through on. Pup nights, small events, random bar nights with friends. Don’t get me wrong, they are a lot of fun, but during my contest year, I was burning myself out, and I’ve since realized I need to stop overcommitting myself. I have my friends that are here for the emotional support. I know if things get to be too much, they are there to provide the words of encouragement and the tough love when needed. Many have become even closer in the last year, and I’ve found some new ones quickly finding their way into my heart. Then there is the shit I can’t seem to get over. I’m working on trying to let go of things and learn from past hurt, but there are still some chapters I can’t seem to bring myself to close. They take up space in the back of my mind, sometimes distractingly so. And still there is the music. As ruff has grown, the music has been a constant. It revitalizes me, lets me access my pup headspace, and can bring me out of most funks. I started about 8 years ago creating a monthly playlist of the songs I encounter during the month that inspire me or contribute to my mood that month. Sometimes it’s a lot of sad songs for tougher days; other times, rage queer music for dealing with stress; but lately this year, some bouncy dance tracks fit for a chaos corgi. It’s interesting to go back and listen to those playlists and, in a way, relive the experiences of that month. It’s a unique way to see how I’ve grown and changed over the years. I listened to a playlist that was made when I was going through my divorce, and there was a lot of hurt and sadness in that playlist. I look at the one a year later, and it’s upbeat, happy, and celebrating who I am.
-This weekend is about restoring some of that order and closing out some of those tabs. Some of that looks like combining tabs because they are essentially one and the same. I’ve already wrapped up some of my normie job projects for the week and am starting to relax a bit. I’m bookmarking some side quests to come back to later when I have the spoons, and recognizing that just because I close some tabs, that doesn’t mean I should be opening new ones. Last night Harry and I found some time to listen to some chill music and watch the lights from my galaxy projector on the ceiling. I’m working on getting through the ancient tabs with my therapist, but it’s going to take some time, and I feel good about being able to close some of those this year. I was reflecting on some of that last night. It’s not about forgetting it happened, but remembering what I learned from it and how strong I’ve become to get over those things and celebrate who I am today. It’s tough. I’m one of those pups who struggles to accept that there are people out there who see things in me I can’t see in myself. And that music tab… it’s staying on for sure. I need that grounding element to get through all of this, and a recharging dance break is sometimes what you need to keep life fun. Believe me, there will be dancing. Reconnecting with friends I haven’t seen in a year. Spending some time walking around camp with Harry and getting into a little chaos corgi fun.
-This weekend I’m giving myself permission to close a few more tabs. To focus on what’s here and now. I’m looking forward to more quiet time with Harry, to more new friends and deeper connections with existing ones. To having a little fun and, most of all, to letting this chaos corgi tear up the dance floor.
+---
+As I’ve become more visible in the pup, pet, and handler community, I keep hearing the same questions from newer pups: “How do I find other pups?” and “Why don’t I feel welcome in the pup community?”
+
+That always hits me in the feels a little hard. I’ve watched this community grow over the years, and it’s helped me discover who I am and who I want to be. So when someone says they don’t feel welcome, I take it a little personally. This is a community that means a lot to me, and I want others to have the chance to find that same sense of belonging.
+
+But I have to remind myself that their experience is not my own. Some have had a genuinely bad experience. Others don’t know where to start, or they’re waiting for someone to reach out to them. Those situations need different responses, and understanding which one we’re talking about matters.
+
+Being excluded, feeling nervous, and not knowing anyone can all feel similar, but they call for different actions. I often ask what made someone feel unwelcome and listen to what happened. Sometimes someone was treated poorly, and that deserves to be acknowledged. Other times, they walked into a room where everyone seemed to know each other and didn’t know how to join in. In those situations, I ask whether they had a chance to introduce themselves or start a conversation.
+
+Sometimes all it takes is a compliment on a hood or gear to get the conversation started. “Hey, I like the colors on your hood. I’m Ruff, by the way, and it’s my first time here.” That can be enough to break the ice and start getting a better feel for the event. Also, don’t stop at one person or pup. Everyone is different, so if one conversation doesn’t click, you can try another introduction while respecting whether someone is available to chat.
+
+As an introvert myself, I know that first introduction can be hard. For me, leaning into my pup headspace can help me get out of my own way and say hello. That might help you too. You don’t have to stop being nervous before you take a small step, and every conversation gives you a little more practice. One positive experience can start to ease some of those nerves.
+
+Finding a community takes initiative. You can’t expect it to find you. Look on social media for local PAH (pups and handlers) groups, pup events, or clubs. Check local LGBTQ+ bars and clubs for gear, leather, or pup nights. Get to know the organizers and introduce yourself. They can help you understand the event and connect with people who want to welcome newcomers.
+
+Anxiety, distance, and accessibility can make this harder, especially for pups in rural areas. Connecting virtually can be a way to start building relationships when meeting in person isn’t possible.
+
+It’s also important to give these relationships time. People need opportunities to get to know you, learn what your interests are, and discover what you have in common. Don’t assume that after one meeting, someone is going to be your new best friend and invite you along to everything. Be upfront. Let them know you’re new to the pup community, want to get to know it better, and would appreciate suggestions or answers to questions you may have.
+
+Give yourself permission to find the right fit. You’re not going to have the same experience at every pup event or with every pup you encounter. That’s okay. One group or bad experience doesn’t represent the entirety of the community. Different spaces and events offer different experiences.
+
+For example, the Georgia Kennel Club focuses on hosting events where pups, pets, and handlers 18 and over can meet in spaces that aren’t clubs or bars. We’ve hosted a Bark in the Park where pups came together and played frisbee. We’re getting ready for a puppy takeover at the Renaissance faire, as well as a community service event in December.
+
+Bar nights can also be an option for those 21 and over who enjoy that setting. You don’t have to drink to participate, and you don’t have to enjoy bars to find your community. If you feel uncomfortable or your boundaries are crossed, it’s okay to leave and find another opportunity.
+
+I want to touch on something else: new pups should work on building relationships before pursuing titles. I think a lot of pups new to the community feel like they immediately need to be collared or find an Alpha, pack, or handler. There’s nothing wrong with wanting those relationships. But pursuing a title before you know the person can create expectations that neither of you is ready to meet.
+
+These relationships don’t happen instantly. You need to get to know people, see whether their values align with your own, and find out whether there’s mutual interest in building that kind of connection. These kinds of relationships take time and trust.
+
+They also take explicit, ongoing consent. Talk about what you each want, what the roles mean, and what responsibilities you’re agreeing to. A title or collar doesn’t give blanket permission, and everyone needs room to say no, revisit an agreement, or change their mind.
+
+If you reach that place of compatibility, keep talking. Revisit expectations, clarify roles, and keep the communication going. That’s part of building a healthy relationship.
+
+I can say from my past relationships and the ones I have now that those dynamics evolved after I put in the time to get to know the people involved. My Alpha and I chatted for months before even meeting, and even after meeting, it was still several months before I accepted his collar. We constantly have discussions about our boundaries, what our titles mean to one another, and where we fit into the bigger picture of our relationship.
+
+Remember that everyone gets a choice in whether and how they want that relationship to develop. Give each other room to make that choice without pressure. A collar can symbolize a relationship, but it can’t do the work of building one.
+
+I bring this up because belonging to a community doesn’t require you to be collared or in a pack. If you feel you’re a pup, guess what? You’re a pup. You can always wear your own collar if it helps you feel connected, but you don’t need someone else’s collar to make your belonging valid.
+
+Friendships and community connections matter in their own right. Some may develop into a pack, handler, or Alpha relationship. Others may remain friendships, and those are worth building too. Give those connections the time and space to grow into something everyone involved wants.
+
+I truly want everyone to have a similar experience with this community to the one I’ve had. I strive to be a gateway for others to experience it. But every pup is going to have their own journey, and taking those first steps is part of it.
+
+For those of us who have found our place, remember where you came from. Remember what you wanted when you were first starting out, and be that pup or pet for the newcomers. Be open to those pups taking the brave first step of saying hello or going to their first event. If you see a pup on the sidelines, don’t be afraid to take that first step yourself and say hello.
+
+I can’t promise that every space will be your jam or that every pup will become your friend. What I can say is that I want you to have the chance to find what I have found. That starts with taking a brave step and giving people a chance to get to know you.
