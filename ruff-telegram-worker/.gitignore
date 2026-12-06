@@ -165,3 +165,6 @@ dist
 .env*
 !.env.example
 .wrangler/
+
+# Keep this Worker's npm dependency graph reproducible.
+!package-lock.json
