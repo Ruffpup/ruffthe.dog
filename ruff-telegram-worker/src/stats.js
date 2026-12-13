@@ -432,6 +432,10 @@ export function createStats(env) {
       }
     }
 
+    const report = lines.join("\n")
+    // Telegram applies its message limit after decoding HTML entities.
+    if (report.length <= 4096) return [`<pre>${escapeHtml(report)}</pre>`]
+
     const messages = []
     let section = []
     const flush = () => {

@@ -199,12 +199,14 @@ describe("v1.2 shortcuts and stats", () => {
     await run(callback("show:favorites"));
     expect(calls.at(-2).body.text).toContain("No favorites yet");
   });
-  it("sends four bounded statistics sections using six storage reads", async () => {
+  it("sends all four statistics sections in one message using six storage reads", async () => {
     store.set("all_scan_total", "12");
     store.set("all_scan_city_atlanta", "12");
     expect((await run(message("/stats"))).status).toBe(200);
-    expect(calls).toHaveLength(4);
-    expect(calls.map(c => c.body.text)).toEqual([expect.stringContaining("All-time total"), expect.stringContaining("CITY"), expect.stringContaining("VENUE"), expect.stringContaining("EVENT")]);
+    expect(calls).toHaveLength(1);
+    for (const section of ["All-time total", "Session total", "CITY", "VENUE", "EVENT"]) {
+      expect(calls[0].body.text).toContain(section);
+    }
     expect(calls.every(c => c.body.text.length < 4000)).toBe(true);
     expect(env.RUFF_KV.get).toHaveBeenCalledTimes(6);
     expect(env.RUFF_KV.get.mock.calls.some(([keys]) => Array.isArray(keys) && keys.length === 96)).toBe(true);

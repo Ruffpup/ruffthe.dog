@@ -90,7 +90,7 @@ describe("v2 Telegram integration with local state engine",()=>{
     try {
       const run=(text,cb)=>telegram.fetch(tgRequest(text,cb),h.env);
       expect((await run("/count")).status).toBe(200);expect(calls.at(-1).body.text).toContain("All-time: 42");
-      expect((await run("/stats")).status).toBe(200);expect(calls.filter(c=>c.body.parse_mode==="HTML")).toHaveLength(4);
+      expect((await run("/stats")).status).toBe(200);expect(calls.filter(c=>c.body.parse_mode==="HTML")).toHaveLength(1);
       expect((await run("/beacon")).status).toBe(200);
       expect(calls.at(-1).body.reply_markup.inline_keyboard.flat().some(b=>b.callback_data==="sc:start")).toBe(true);
       expect((await run("/schedule")).status).toBe(200);
