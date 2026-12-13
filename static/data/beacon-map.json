@@ -1,4 +1,5 @@
 {
+  "allTimeCalendarYear": 2026,
   "total": {
     "all": 176,
     "session": 176
@@ -16,7 +17,14 @@
         {
           "name": "Tap",
           "all": 12,
-          "session": 12
+          "session": 12,
+          "events": [
+            {
+              "name": "Generic Redirect",
+              "all": 12,
+              "session": 12
+            }
+          ]
         }
       ]
     },
@@ -28,22 +36,85 @@
         {
           "name": "Eagle Atlanta",
           "all": 53,
-          "session": 53
+          "session": 53,
+          "events": [
+            {
+              "name": "General",
+              "all": 28,
+              "session": 28
+            },
+            {
+              "name": "Pup Tea",
+              "all": 8,
+              "session": 8
+            },
+            {
+              "name": "BLUF Night",
+              "all": 7,
+              "session": 7
+            },
+            {
+              "name": "KDS and Gear Night",
+              "all": 3,
+              "session": 3
+            },
+            {
+              "name": "ALP",
+              "all": 5,
+              "session": 5
+            },
+            {
+              "name": "Black & Blue",
+              "all": 2,
+              "session": 2
+            }
+          ]
         },
         {
           "name": "River's Edge",
           "all": 3,
-          "session": 3
+          "session": 3,
+          "events": [
+            {
+              "name": "General",
+              "all": 3,
+              "session": 3
+            }
+          ]
         },
         {
           "name": "Heretic",
           "all": 39,
-          "session": 39
+          "session": 39,
+          "events": [
+            {
+              "name": "General",
+              "all": 2,
+              "session": 2
+            },
+            {
+              "name": "Pup Night",
+              "all": 36,
+              "session": 36
+            },
+            {
+              "name": "Bearacuda",
+              "all": 1,
+              "session": 1
+            }
+          ]
         },
         {
           "name": "Atlanta Conventions",
           "all": 11,
-          "session": 11
+          "session": 11,
+          "events": [
+            {
+              "name": "Furry Weekend Atlanta",
+              "all": 11,
+              "session": 11
+            }
+          ]
         }
       ]
     },
@@ -55,32 +126,89 @@
         {
           "name": "Central Station Public House",
           "all": 12,
-          "session": 12
+          "session": 12,
+          "events": [
+            {
+              "name": "Collared",
+              "all": 12,
+              "session": 12
+            }
+          ]
         },
         {
           "name": "Comptons",
           "all": 2,
-          "session": 2
+          "session": 2,
+          "events": [
+            {
+              "name": "General",
+              "all": 2,
+              "session": 2
+            }
+          ]
         },
         {
           "name": "The Duke of Wellington",
           "all": 1,
-          "session": 1
+          "session": 1,
+          "events": [
+            {
+              "name": "General",
+              "all": 0,
+              "session": 0
+            },
+            {
+              "name": "Busy Lady Bingo",
+              "all": 1,
+              "session": 1
+            }
+          ]
         },
         {
           "name": "Eagle London",
           "all": 0,
-          "session": 0
+          "session": 0,
+          "events": [
+            {
+              "name": "General",
+              "all": 0,
+              "session": 0
+            }
+          ]
         },
         {
           "name": "Royal Vauxhall Tavern",
           "all": 0,
-          "session": 0
+          "session": 0,
+          "events": [
+            {
+              "name": "General",
+              "all": 0,
+              "session": 0
+            },
+            {
+              "name": "Beefmince",
+              "all": 0,
+              "session": 0
+            }
+          ]
         },
         {
           "name": "The Steel Yard",
           "all": 0,
-          "session": 0
+          "session": 0,
+          "events": [
+            {
+              "name": "General",
+              "all": 0,
+              "session": 0
+            },
+            {
+              "name": "Beefmince",
+              "all": 0,
+              "session": 0
+            }
+          ]
         }
       ]
     },
@@ -92,7 +220,14 @@
         {
           "name": "Manchester Eagle",
           "all": 0,
-          "session": 0
+          "session": 0,
+          "events": [
+            {
+              "name": "Collared Manchester",
+              "all": 0,
+              "session": 0
+            }
+          ]
         }
       ]
     },
@@ -104,7 +239,19 @@
         {
           "name": "Parliament Resort",
           "all": 13,
-          "session": 13
+          "session": 13,
+          "events": [
+            {
+              "name": "Spring Training",
+              "all": 10,
+              "session": 10
+            },
+            {
+              "name": "Dog Days",
+              "all": 3,
+              "session": 3
+            }
+          ]
         }
       ]
     },
@@ -116,7 +263,14 @@
         {
           "name": "Brilliant Lady",
           "all": 6,
-          "session": 6
+          "session": 6,
+          "events": [
+            {
+              "name": "Virgin Voyages Alaska",
+              "all": 6,
+              "session": 6
+            }
+          ]
         }
       ]
     },
@@ -128,7 +282,14 @@
         {
           "name": "Club Try-Angles",
           "all": 3,
-          "session": 3
+          "session": 3,
+          "events": [
+            {
+              "name": "General",
+              "all": 3,
+              "session": 3
+            }
+          ]
         }
       ]
     }

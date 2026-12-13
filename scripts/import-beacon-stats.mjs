@@ -28,7 +28,7 @@ function parseRows(section) {
 function parseReport(report) {
   const sections = report.replace(/\r\n/g, "\n").split(/^(?:CITY|VENUE|EVENT)[ \t]*$/m);
   if (sections.length !== 4) throw new Error("Copy the full /stats message, including CITY, VENUE, and EVENT.");
-  const [header, citySection, venueSection] = sections;
+  const [header, citySection, venueSection, eventSection] = sections;
   const total = readPair(header, "All-time total", "Session total");
   const unmapped = readPair(header, "Legacy/unmapped", "Session unmapped");
   const cities = parseRows(citySection).map(city => ({ ...city, venues: [] }));
@@ -38,7 +38,14 @@ function parseReport(report) {
     const [cityName, venueName] = name.split(" → ");
     const city = citiesByName.get(cityName);
     if (!city || !venueName) throw new Error(`Could not match venue to a city: ${name}`);
-    city.venues.push({ name: venueName, ...counts });
+    city.venues.push({ name: venueName, ...counts, events: [] });
+  }
+
+  for (const { name, ...counts } of parseRows(eventSection)) {
+    const [cityName, venueName, eventName] = name.split(" → ");
+    const venue = citiesByName.get(cityName)?.venues.find(item => item.name === venueName);
+    if (!venue || !eventName) throw new Error(`Could not match event to a venue: ${name}`);
+    venue.events.push({ name: eventName, ...counts });
   }
 
   for (const period of ["all", "session"]) {
@@ -50,7 +57,13 @@ function parseReport(report) {
   if (!cities.length || cities.some(city => !city.venues.length)) {
     throw new Error("The report is missing city or venue rows.");
   }
-  return { total, unmapped, cities };
+  if (cities.some(city => city.venues.some(venue => !venue.events.length))) {
+    throw new Error("The report is missing event rows for one or more venues.");
+  }
+  // Scans were first tracked in 2026. Later lifetime totals span multiple years.
+  const lastScanYear = header.match(/^Last scan UTC[ \t]*:[ \t]*(\d{4})-/m)?.[1];
+  const allTimeCalendarYear = lastScanYear === "2026" ? 2026 : null;
+  return { allTimeCalendarYear, total, unmapped, cities };
 }
 
 try {

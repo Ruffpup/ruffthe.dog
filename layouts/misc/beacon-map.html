@@ -5,6 +5,44 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <script defer src="{{ "js/beacon-map.js" | relURL }}"></script>
+    <style>
+      .beacon-paw-pin {
+        display: grid;
+        place-items: center;
+        box-sizing: border-box;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        background: #c44900;
+        color: #ffdb36;
+        box-shadow: 0 1px 4px #0008;
+      }
+      .beacon-paw-print {
+        position: relative;
+        width: 18px;
+        height: 18px;
+      }
+      .beacon-paw-print::before,
+      .beacon-paw-print::after {
+        position: absolute;
+        background: currentColor;
+        content: "";
+      }
+      .beacon-paw-print::before {
+        bottom: 1px;
+        left: 4px;
+        width: 10px;
+        height: 8px;
+        border-radius: 60% 60% 45% 45%;
+      }
+      .beacon-paw-print::after {
+        top: 5px;
+        left: 0;
+        width: 4px;
+        height: 5px;
+        border-radius: 50%;
+        box-shadow: 4px -4px currentColor, 10px -4px currentColor, 14px 0 currentColor;
+      }
+    </style>
   </head>
   <body class="flex min-h-screen flex-col bg-neutral-100 dark:bg-neutral-800">
     <header class="sticky top-0 z-10 bg-neutral-100 dark:bg-neutral-800">
@@ -12,11 +50,15 @@
     </header>
     <main class="mx-auto w-full max-w-(--breakpoint-lg) flex-1 px-4 py-10 text-slate-700 dark:text-slate-200">
       <h1 class="text-4xl font-extrabold">{{ .Title }}</h1>
-      <p class="my-4">Scans are grouped by the Beacon destination active at the time of the scan.</p>
+      <section class="my-4 space-y-3" aria-labelledby="beacon-intro">
+        <h2 id="beacon-intro" class="text-xl font-bold">What is the Ruff Beacon?</h2>
+        <p>The Ruff Beacon is a little NFC chip in my paw that you can tap with your phone. Depending on where I’ve set the Beacon, a tap might take you to the page for a city, a venue, or an event.</p>
+        <p>This map shows how many taps each destination has received. Each tap counts toward the destination the Beacon was set to at the time. Tap a paw to see how much traffic a venue got and which events got those scans, or browse the counts by city below. 🐾</p>
+      </section>
       <label for="beacon-period">Show</label>
       <select id="beacon-period" class="mb-4 rounded border px-2 py-1" disabled>
         <option value="all">All time</option>
-        <option value="session">Current session</option>
+        <option value="year" disabled>Current year</option>
       </select>
       <p id="beacon-summary" class="mb-4" role="status">Loading scan counts…</p>
       <div id="beacon-map" class="isolate rounded-lg" style="height: clamp(22rem, 55vh, 35rem)" aria-label="Beacon scan destinations" hidden></div>

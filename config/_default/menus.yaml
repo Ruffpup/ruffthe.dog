@@ -15,6 +15,9 @@ main:
 - name: Blog
   url: /blog/
   weight: 40
+- name: Ruff Beacon
+  url: /beacon-map/
+  weight: 45
 - name: About
   url: /about/
   weight: 50

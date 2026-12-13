@@ -15,4 +15,4 @@ Ruff's personal site
 
 3. Review the changes to `static/data/beacon-map.json` and publish the Hugo site as usual. Open `/beacon-map/` to check the snapshot.
 
-The public file contains aggregate city and venue counts for all time and the current session. The map uses city-center pins for configured destinations and includes fallback, cruise, and legacy scans in the totals. The import leaves out last-scan metadata.
+The public file contains aggregate city, venue, and event counts for all time and the current session. The map uses venue pins and includes fallback, cruise, and legacy scans in the totals. Add new fixed venue locations to `venueLocations` in `static/js/beacon-map.js`. The import leaves out last-scan metadata.
