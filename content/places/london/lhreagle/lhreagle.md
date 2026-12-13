@@ -12,6 +12,8 @@ slug: 'lhr-eagle'
 
 # You met Ruff at Eagle London 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something interesting just happened.

@@ -12,6 +12,8 @@ slug: 'generic'
 
 # You met Ruff at The Eagle 🐾
 
+{{< beacon-scan >}}
+
 If you’re reading this, something fun just happened.
 
 You tapped your phone to my hand and now you’re here.

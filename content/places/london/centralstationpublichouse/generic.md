@@ -12,6 +12,8 @@ slug: 'collared-lhr'
 
 # You met Ruff at Collared 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something interesting just happened.

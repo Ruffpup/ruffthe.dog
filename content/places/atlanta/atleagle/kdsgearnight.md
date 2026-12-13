@@ -12,6 +12,8 @@ slug: 'kds_gear_night'
 
 # You met Ruff at Kink Down South 🐾
 
+{{< beacon-scan >}}
+
 If you’re reading this, something fun just happened.
 
 You tapped your phone to my hand and now you’re here.

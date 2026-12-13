@@ -12,6 +12,8 @@ slug: 'tap'
 
 # You found Ruff 🐾
 
+{{< beacon-scan >}}
+
 Well… that worked.
 
 If you’re reading this, you just tapped your phone to my hand and ended up here.

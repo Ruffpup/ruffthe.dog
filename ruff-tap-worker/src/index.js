@@ -12,7 +12,13 @@ export default {
     if (!["GET","HEAD"].includes(request.method)) return new Response("Method not allowed",{status:405});
     try {
       const selection=request.method==="HEAD"?(await beaconCall(env,"status")).selection:await beaconCall(env,"scan");
-      return new Response(null,{status:302,headers:{location:selection.currentUrl,"cache-control":"no-store"}});
+      let location = selection.currentUrl;
+      if (request.method === "GET" && Number.isSafeInteger(selection.scanNumber) && selection.scanNumber > 0) {
+        const destination = new URL(location);
+        destination.searchParams.set("beacon_scan", selection.scanNumber);
+        location = destination.href;
+      }
+      return new Response(null,{status:302,headers:{location,"cache-control":"no-store"}});
     } catch {
       console.error("Beacon scan service unavailable; redirecting without counting");
       // No legacy counter writes after cutover. Preserve an available NFC redirect.

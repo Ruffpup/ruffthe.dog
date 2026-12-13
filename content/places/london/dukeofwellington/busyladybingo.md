@@ -12,6 +12,8 @@ slug: 'busy-lady'
 
 # You met Ruff at Busy Lady Bingo 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something interesting just happened.

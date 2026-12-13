@@ -12,6 +12,8 @@ slug: 'tre'
 
 # You met Ruff at The River's Edge 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something unusual just happened.

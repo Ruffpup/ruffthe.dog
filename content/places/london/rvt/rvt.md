@@ -12,6 +12,8 @@ slug: 'rvt'
 
 # You met Ruff at the Royal Vauxhall Tavern 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something interesting just happened.

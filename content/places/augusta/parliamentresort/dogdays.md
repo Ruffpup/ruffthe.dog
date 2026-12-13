@@ -12,6 +12,8 @@ slug: 'dog-days'
 
 # You met Ruff at Dog Days 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something fun just happened.

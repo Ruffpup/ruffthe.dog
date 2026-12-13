@@ -11,6 +11,8 @@ slug: 'bearacuda'
 ---
 # You met Ruff at Bearracuda 🐻🐾
 
+{{< beacon-scan >}}
+
 If you’re reading this, something fun just happened.
 
 You tapped your phone to my hand and now you’re here.

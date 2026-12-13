@@ -12,6 +12,8 @@ slug: 'sybeefmince'
 
 # You met Ruff at Beefmince at The Steel Yard 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something interesting just happened.

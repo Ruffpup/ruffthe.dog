@@ -43,7 +43,15 @@ describe("v2 state engine",()=>{
   it("serializes concurrent taps and updates every level without writing old KV",async()=>{
     const h=harness();await h.ready;
     const results=await Promise.all(Array.from({length:100},()=>tap.fetch(new Request("https://ruffthe.dog/tap"),h.env)));
-    expect(results.every(r=>r.status===302&&r.headers.get("location")===eagle.currentUrl)).toBe(true);
+    const scanNumbers = results.map(response => {
+      expect(response.status).toBe(302);
+      const destination = new URL(response.headers.get("location"));
+      const scanNumber = Number(destination.searchParams.get("beacon_scan"));
+      destination.searchParams.delete("beacon_scan");
+      expect(destination.href).toBe(eagle.currentUrl);
+      return scanNumber;
+    });
+    expect(scanNumbers.sort((a,b)=>a-b)).toEqual(Array.from({length:100},(_,i)=>i+1));
     const c=h.obj.operate("counters").result.counters;
     expect(c.all_scan_total).toBe(142);expect(c.session_scan_total).toBe(105);expect(c.all_scan_event_atlanta_atleagle_puptea).toBe(100);expect(h.kv.put).not.toHaveBeenCalled();
   });

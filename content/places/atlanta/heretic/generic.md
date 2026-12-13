@@ -12,6 +12,8 @@ slug: 'heretic'
 
 # You met Ruff at The Heretic 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something unusual just happened.

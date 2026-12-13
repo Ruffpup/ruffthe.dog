@@ -11,6 +11,8 @@ slug: 'spring-training'
 ---
 # You met Ruff at Spring Training 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something fun just happened.

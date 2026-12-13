@@ -11,6 +11,8 @@ slug: 'fwa'
 ---
 # You met Ruff at FWA 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something fun just happened.

@@ -12,6 +12,8 @@ slug: "sebb"
 
 # You met Ruff at Black & Blue Weekend 🐾
 
+{{< beacon-scan >}}
+
 If you’re reading this, something fun just happened.
 
 You tapped your phone to my hand and now you’re here.

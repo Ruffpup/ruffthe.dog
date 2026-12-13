@@ -12,6 +12,8 @@ slug: 'steelyard'
 
 # You met Ruff at The Steel Yard 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you’re reading this, something interesting just happened.

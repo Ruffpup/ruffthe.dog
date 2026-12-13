@@ -105,7 +105,8 @@ export class BeaconState {
           const s=state.selection;
           const levels=["total",`city_${s.cityKey}`,`venue_${s.cityKey}_${s.venueKey}`,`event_${s.cityKey}_${s.venueKey}_${s.eventKey}`];
           for (const prefix of [...PREFIXES, `year_${year}_scan_`]) for (const level of levels) {const k=prefix+level; state.counters[k]=count((state.counters[k]??0)+1);}
-          state.last={at:stamp,url:s.currentUrl,label:s.currentLabel}; dirty=true; result=s; break;
+          const scanNumber = state.counters[`all_scan_event_${s.cityKey}_${s.venueKey}_${s.eventKey}`];
+          state.last={at:stamp,url:s.currentUrl,label:s.currentLabel}; dirty=true; result={...s, scanNumber}; break;
         }
         case "select": changeSelection(state,payload.selection); dirty=true; result=state.selection; break;
         case "counters": result={counters:state.counters,last:state.last}; break;

@@ -12,6 +12,8 @@ slug: 'generic'
 
 # You Met Ruff at Club Try-Angles 🌈
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something fun just happened.

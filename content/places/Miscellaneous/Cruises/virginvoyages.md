@@ -12,6 +12,8 @@ slug: 'virgin_voyages'
 
 # You met Ruff on the Brilliant Lady Virgin Voyages Alaska Cruise 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something interesting just happened.

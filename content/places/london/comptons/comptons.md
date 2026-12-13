@@ -12,6 +12,8 @@ slug: 'comptons'
 
 # You met Ruff at Comptons 🐾
 
+{{< beacon-scan >}}
+
 Well hello there.
 
 If you're reading this, something unusual just happened.

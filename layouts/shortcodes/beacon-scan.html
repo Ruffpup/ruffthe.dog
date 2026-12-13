@@ -1,0 +1,17 @@
+<aside class="my-4 rounded-lg border border-amber-500 px-4 py-3" aria-label="Ruff Beacon">
+  <p data-beacon-scan-message hidden></p>
+  <p>Want to see where Ruff's been? <a href="{{ "beacon-map/" | relURL }}">Explore the Ruff Beacon scan map</a>.</p>
+</aside>
+<script>
+  (() => {
+    const value = new URLSearchParams(window.location.search).get("beacon_scan");
+    const count = Number(value);
+    if (!/^[1-9]\d*$/.test(value ?? "") || !Number.isSafeInteger(count)) return;
+    const suffixes = { one: "st", two: "nd", few: "rd", other: "th" };
+    const suffix = suffixes[new Intl.PluralRules("en", { type: "ordinal" }).select(count)];
+    const number = new Intl.NumberFormat("en").format(count);
+    const message = document.currentScript.previousElementSibling.querySelector("[data-beacon-scan-message]");
+    message.textContent = `🐾 Yours was the ${number}${suffix} scan of Ruff's paw for this destination!`;
+    message.hidden = false;
+  })();
+</script>
