@@ -3,93 +3,61 @@
 type: misc
 
 # change these
-jobTitle: 2026 Georgia Pup Candidate
+jobTitle: 2027 Georgia Pup Candidate
 name: Ruff
 bio: true
 icon: ":dog:"
 slug: "ga-puppy-platform"
 ---
 
-Ruff did not create himself.
+When I ran for Georgia Pup in 2026, I was finally ready to let Ruff take up space in my own life. I'd spent years deciding when and where I could be that version of myself. The people who welcomed me helped me feel at home on my own four stubby paws.
 
-He rediscovered himself.
+Since then, I've spent more time thinking about the people who are still looking for that feeling. The pup who shows up alone and spends half the night deciding whether to say hello. The person who has a question about consent or headspace and waits until everybody else has left to ask it. I want those people to have someone in their corner. That's where **#UnapologeticallyPuppy** has grown.
 
-What began as something quiet, playful, and easy to hide eventually became impossible to ignore. Through change, growth, and community, Ruff found his way back to a version of himself that had always been there.
+## Visibility
 
-And once he stopped hiding from himself, he stopped hiding from everyone else.
+Atlanta is where I started finding my footing again. London was where I first let Ruff show up for the whole trip. Since then, I've carried **#UnapologeticallyPuppy** with me to Sydney, Bangalore, Gran Canaria, and back to London. Somewhere along the way, being Ruff in a new place stopped feeling like a decision I had to make. It just felt like being me.
 
-Over the past year, that rediscovery has become more than personal. It has become connection. It has become healing. It has become that moment where you look around a room and realize you are not alone.
+The Ruff Beacon has become part of how I stay connected across borders. A tap of your phone against my paw gets you to my site. It's a very Chaos Corgi way to give somebody my contact info, and when we meet halfway around the world and want to stay in touch after we both go home, “tap my paw” works pretty well.
 
-And then turning around and making sure someone else gets to feel that too.
+Back home, visibility looks like showing up at Pup Night and Pup Tea. I get to catch up with friends, meet pups who are just finding their feet, and say, “Hey, come meet my friends,” to somebody who's been standing by the wall. I remember how much it mattered when someone did that for me.
 
-That is the heart of this platform.
+## Education
 
----
+In 2026, I taught Rope 101 and Electro 101 at Spring Training and led *Pet Headspace* and *Gunge Lab* at SEBB. Those classes gave me different ways to talk about play, consent, and how we take care of each other while we try something new.
 
-## #UnapologeticallyPuppy
+I want to keep making room for the questions people sometimes save until after class. How do I ask for the kind of play I actually want? How do I check in when words are hard to find? What does puppy headspace feel like for me? There's room to laugh while we figure that shit out. Some of my favorite conversations start when somebody feels comfortable enough to ask the question they thought was silly.
 
-At the center of everything Ruff does is the belief in living **#UnapologetallyPuppy**.
+## Mentorship
 
-That does not mean being loud just to be loud or chaotic just for the sake of it, even if he is a chaos corgi. It means showing up fully as yourself without shrinking, without filtering, and without asking permission to exist.
+Some of my favorite community work happens one on one. I've helped newer pups find their footing at their first pup night or mosh. Sometimes that means explaining what to expect. Sometimes it means making an introduction or hanging out with someone by the wall until they feel ready to join in.
 
-It means leaning into joy, curiosity, instinct, and play while staying grounded in consent, communication, and care.
+I want to keep making time for those conversations after the first night, too. Maybe you're figuring out how to talk about a boundary. Maybe you had a great time and want help finding your next event. Maybe you're still deciding what the word *pup* means to you. I can share what I've learned, introduce you to people who bring other perspectives, and give you the space to figure out what fits.
 
-More than anything, it is an invitation. An invitation to be seen, to feel safe enough to be a little vulnerable, and to realize you do not have to earn your place in the pack.
+## Stewardship
 
-You already belong.
+I helped get the Georgia Kennel Club up and running. At FWA, I've worked registration and the con store, and I serve on the volunteer staff for Moonlight Festival. I enjoy the work that makes it easier for people to show up and feel at home. Sometimes that's helping somebody get checked in. Sometimes it's answering a question they've been carrying around since they walked in the door.
 
----
+Stewardship also means supporting the queer venues that give us somewhere to gather and listening to the people who've kept those spaces going. I want to keep bringing Georgia's pup and leather communities together, sharing what I've learned from the people who welcomed me in other cities, and helping folks leave an event with a few more people they're looking forward to seeing next time.
 
-## How It Shows Up
+## A Player's Title
 
-This is not something Ruff is planning to do someday. It is something he is already living and continuing to grow into.
+Georgia Pup is a player's title because it represents **pet play** and how we show up for our packs in the wider community. And yes, the sash comes off for *that* kind of play. I know what some of y'all were thinking.
 
-It shows up in visibility. Not in a way that demands attention, but in a way that creates familiarity. When someone walks into a space for the first time and sees a pup who is clearly comfortable being himself, it makes that space feel a little more accessible. A little less intimidating. A little more human.
+I represent my pack when I make room for a new pup in the mosh, when I teach something another pup taught me, and when I visit another community and get to learn how their pack plays.
 
-It shows up in education. Ruff teaches, but not in a way that feels like a barrier to entry. His classes are built around participation, curiosity, and real-world experience. Gear care, pup culture, rope fundamentals, responsible play. All of it grounded in the idea that learning should feel approachable, not something you have to prove yourself worthy of.
+I want to keep teaching and developing new classes. I'd love to build *Beyond the Hood* for people finding their pup identity and *Puppy Play, Not Puppy Serious* for anybody who could use a little more permission to get silly.
 
-It also shows up in stewardship. In helping newcomers find their footing, preserving the traditions that came before us, supporting the spaces that allow our communities to exist, and leaving things better than we found them.
+And I want to keep getting down on the floor to play. I want to chase a squeaky toy across the mosh, get the zoomies with the other pups, and make time for the quieter stuff, like curling up next to somebody I trust and settling into headspace together. Those are some of the moments I love most about being a pup. They're a big part of why I keep showing up.
 
-And it shows up in the way he moves between spaces. Leather and pup. Structure and play. Experienced community members and people who are just starting to explore. Not as separate worlds, but as parts of the same community that benefit from being connected.
+## What I Want to Keep Growing
 
-Because the strongest communities are not built in circles.
+At Dog Days in 2026, I came home with *Heart of the Class*. I'm proud of that. As I look ahead to running again in 2027, I keep coming back to what I hope somebody might say about me someday.
 
-They are built in the overlap.
+> There was this pup named Ruff who taught me I didn’t have to apologize for being myself.
 
-Communities are built one interaction at a time.
+That's a hell of a thing to be remembered for.
 
----
-
-## Living the Platform
-
-This is not theoretical.
-
-It is in the way Ruff teaches, the way he checks in with people, and the way he creates space for both high-energy play and quiet, meaningful connection.
-
-Sometimes it looks like a class. Sometimes it looks like a conversation afterward. Sometimes it is simply being present long enough for someone to feel comfortable asking a question they were not ready to ask before.
-
-Every one of those moments matters.
-
-Because community is not built through grand gestures.
-
-It is built through consistency, care, and connection.
-
----
-
-## A Final Thought
-
-Ruff is not here to represent one right way to be a pup.
-
-He is here to show that there are a lot of ways to be one.
-
-Playful or structured. Loud or quiet. Confident or still figuring it out.
-
-All of it has a place in the pack.
-
-And when we show up as ourselves fully and without apology, we make it easier for someone else to take that first step too.
-
-At its core, this platform is about building something together. A community where people feel seen, supported, and safe enough to be exactly who they are.
-
-And maybe, along the way, there is a little tail wagging too 🐾
+I've taken **#UnapologeticallyPuppy** a long way from home, and I keep coming back to what it can do right here in Georgia. I want a pup at their first event to go home knowing somebody learned their name, somebody would be happy to see them again, and there's room for them to figure out who they are at their own pace. That's the feeling I want to keep passing on.
 
 **#UnapologeticallyPuppy**
