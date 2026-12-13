@@ -2,7 +2,11 @@
 
 Ruff's personal site
 
-## Update the Ruff Beacon scan map
+## Ruff Beacon scan map
+
+The map fetches public aggregate counts at `/telegram/beacon-map-stats` on load and once a minute. Calendar-year counts roll over at midnight UTC on January 1. Lifetime totals supply the 2026 view because Beacon tracking began that year. Deploy the tap Worker first for annual counting, then the Telegram Worker for the public endpoint, then publish Hugo. Verify the endpoint returns JSON and the map shows a last-updated time.
+
+### Update the saved fallback snapshot
 
 1. Send `/stats` to Ruff Beacon in Telegram and copy the entire reply.
 2. From the repository root in PowerShell, import the clipboard snapshot:

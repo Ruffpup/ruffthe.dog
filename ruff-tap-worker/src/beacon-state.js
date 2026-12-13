@@ -84,6 +84,17 @@ export class BeaconState {
     return storage.transactionSync(()=>{
       const state=storage.kv.get("state");
       if (!state) throw new Error("Beacon not initialized");
+      const year = new Date(now).getUTCFullYear();
+      if (op === "map_counts") {
+        const all = {};
+        const annual = {};
+        const annualPrefix = `year_${year}_scan_`;
+        for (const [key, value] of Object.entries(state.counters)) {
+          if (key.startsWith("all_scan_")) all[key.slice("all_scan_".length)] = value;
+          if (key.startsWith(annualPrefix)) annual[key.slice(annualPrefix.length)] = value;
+        }
+        return {result: {year, all, annual: year === 2026 ? all : annual}, alarm: null};
+      }
       const wasScheduled=state.schedule;
       applyDue(state,now);
       let dirty=wasScheduled!==state.schedule, result;
@@ -93,7 +104,7 @@ export class BeaconState {
         case "scan": {
           const s=state.selection;
           const levels=["total",`city_${s.cityKey}`,`venue_${s.cityKey}_${s.venueKey}`,`event_${s.cityKey}_${s.venueKey}_${s.eventKey}`];
-          for (const prefix of PREFIXES) for (const level of levels) {const k=prefix+level; state.counters[k]=count((state.counters[k]??0)+1);}
+          for (const prefix of [...PREFIXES, `year_${year}_scan_`]) for (const level of levels) {const k=prefix+level; state.counters[k]=count((state.counters[k]??0)+1);}
           state.last={at:stamp,url:s.currentUrl,label:s.currentLabel}; dirty=true; result=s; break;
         }
         case "select": changeSelection(state,payload.selection); dirty=true; result=state.selection; break;

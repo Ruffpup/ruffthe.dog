@@ -7,6 +7,7 @@ import { replyKeyboards, cityKeyboard, venueKeyboard, eventKeyboard, cityPanelTe
 import { createTelegram } from "./telegram.js"
 import { createStorage } from "./storage.js"
 import { createStats } from "./stats.js"
+import { publicMapStats } from "./map-stats.js"
 import {
   WORKER_VERSION,
   DEPLOYED_AT
@@ -25,6 +26,9 @@ function scheduleTime(value) {
 
 export default {
   async fetch(request, env) {
+    if (["GET", "HEAD"].includes(request.method) && new URL(request.url).pathname === "/telegram/beacon-map-stats") {
+      return publicMapStats(request, env)
+    }
     const authorization = authorizeRequest(request, env)
     if (authorization instanceof Response) return authorization
     const { isOwner } = authorization

@@ -6,6 +6,55 @@
     <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <script defer src="{{ "js/beacon-map.js" | relURL }}"></script>
     <style>
+      .beacon-header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      #beacon-map {
+        position: relative;
+        isolation: isolate;
+        z-index: 0;
+      }
+      .beacon-period-options {
+        display: inline-flex;
+        padding: 3px;
+        border: 1px solid #64748b;
+        border-radius: 999px;
+      }
+      .beacon-period-options input {
+        position: absolute;
+        opacity: 0;
+      }
+      .beacon-period-options label {
+        padding: 0.35rem 0.8rem;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .beacon-period-options input:checked + label {
+        background: #c44900;
+        color: white;
+      }
+      .beacon-period-options input:focus-visible + label {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+      }
+      .beacon-city-shortcut {
+        padding: 0.25rem 0.65rem;
+        border: 1px solid #64748b;
+        border-radius: 999px;
+      }
+      .beacon-city-shortcut[aria-pressed="true"] {
+        background: #1d4ed8;
+        color: white;
+      }
+      #beacon-city-shortcuts[hidden] {
+        display: none;
+      }
+      .beacon-period-options input:disabled + label {
+        cursor: default;
+        opacity: 0.55;
+      }
       .beacon-paw-pin {
         display: grid;
         place-items: center;
@@ -27,6 +76,10 @@
         background: currentColor;
         content: "";
       }
+      .beacon-city-pin {
+        background: #1d4ed8;
+        color: white;
+      }
       .beacon-paw-print::before {
         bottom: 1px;
         left: 4px;
@@ -45,7 +98,7 @@
     </style>
   </head>
   <body class="flex min-h-screen flex-col bg-neutral-100 dark:bg-neutral-800">
-    <header class="sticky top-0 z-10 bg-neutral-100 dark:bg-neutral-800">
+    <header class="beacon-header bg-neutral-100 dark:bg-neutral-800">
       {{ partial "navbar" . }}
     </header>
     <main class="mx-auto w-full max-w-(--breakpoint-lg) flex-1 px-4 py-10 text-slate-700 dark:text-slate-200">
@@ -55,16 +108,23 @@
         <p>The Ruff Beacon is a little NFC chip in my paw that you can tap with your phone. Depending on where I’ve set the Beacon, a tap might take you to the page for a city, a venue, or an event.</p>
         <p>This map shows how many taps each destination has received. Each tap counts toward the destination the Beacon was set to at the time. Tap a paw to see how much traffic a venue got and which events got those scans, or browse the counts by city below. 🐾</p>
       </section>
-      <label for="beacon-period">Show</label>
-      <select id="beacon-period" class="mb-4 rounded border px-2 py-1" disabled>
-        <option value="all">All time</option>
-        <option value="year" disabled>Current year</option>
-      </select>
+      <fieldset id="beacon-period" class="mb-4" disabled>
+        <legend class="sr-only">Scan period</legend>
+        <div class="beacon-period-options">
+          <input type="radio" name="beacon-period" id="beacon-all-time" value="all" checked>
+          <label for="beacon-all-time">All time</label>
+          <input type="radio" name="beacon-period" id="beacon-current-year" value="year" disabled>
+          <label for="beacon-current-year">Current year</label>
+        </div>
+      </fieldset>
       <p id="beacon-summary" class="mb-4" role="status">Loading scan counts…</p>
-      <div id="beacon-map" class="isolate rounded-lg" style="height: clamp(22rem, 55vh, 35rem)" aria-label="Beacon scan destinations" hidden></div>
+      <p id="beacon-updated" class="mb-3 text-sm"></p>
+      <nav id="beacon-city-shortcuts" class="mb-3 flex flex-wrap gap-2" aria-label="Map shortcuts" hidden></nav>
+      <div id="beacon-map" class="rounded-lg" style="height: clamp(22rem, 55vh, 35rem)" aria-label="Beacon scan destinations" hidden></div>
+      <p id="beacon-map-legend" class="mt-2 text-sm" hidden>Orange paws mark venues. Blue dots show scans counted for a city without a venue.</p>
       <p id="beacon-map-status" role="status"></p>
       <h2 class="mb-2 mt-6 text-xl font-bold">Scan destinations</h2>
-      <ul id="beacon-destinations" class="list-disc space-y-2 pl-6" data-stats-url="{{ "data/beacon-map.json" | relURL }}"></ul>
+      <ul id="beacon-destinations" class="list-disc space-y-2 pl-6" data-stats-url="{{ "data/beacon-map.json" | relURL }}" data-live-url="/telegram/beacon-map-stats"></ul>
       <noscript><p>Enable JavaScript to view the map and scan counts.</p></noscript>
     </main>
     <footer>{{ partial "footer" . }}</footer>

@@ -3,7 +3,17 @@ const summary = document.querySelector("#beacon-summary");
 const destinations = document.querySelector("#beacon-destinations");
 const mapElement = document.querySelector("#beacon-map");
 const mapStatus = document.querySelector("#beacon-map-status");
+const mapLegend = document.querySelector("#beacon-map-legend");
+const updated = document.querySelector("#beacon-updated");
+const shortcuts = document.querySelector("#beacon-city-shortcuts");
 
+const cityCenters = {
+  Atlanta: [33.75, -84.39],
+  Augusta: [33.47, -81.97],
+  London: [51.51, -0.13],
+  Manchester: [53.48, -2.24],
+  "Salt Lake City": [40.76, -111.89],
+};
 // Keys match the city and venue labels in the Telegram report.
 const venueLocations = {
   Atlanta: {
@@ -34,22 +44,29 @@ const venueLocations = {
 const format = new Intl.NumberFormat();
 const scanCount = count => `${format.format(count)} ${count === 1 ? "scan" : "scans"}`;
 
-async function showBeaconStats() {
-  const response = await fetch(destinations.dataset.statsUrl);
+async function loadStats(url) {
+  const response = await fetch(url);
   if (!response.ok) throw new Error("Could not load scan counts");
   const stats = await response.json();
-  const currentYear = new Date().getUTCFullYear();
-  const yearOption = period.querySelector('option[value="year"]');
-  yearOption.disabled = stats.allTimeCalendarYear !== currentYear;
-  yearOption.textContent = yearOption.disabled
-    ? `Current year (${currentYear}) unavailable`
-    : `Current year (${currentYear})`;
+  if (!Array.isArray(stats.cities) || !stats.total || !stats.unmapped) {
+    throw new Error("Invalid scan counts");
+  }
+  return stats;
+}
+
+async function showBeaconStats() {
+  let stats = await loadStats(destinations.dataset.liveUrl)
+    .catch(() => loadStats(destinations.dataset.statsUrl));
+  const yearOption = period.querySelector('input[value="year"]');
+  let activeCity = "";
   let map;
   let markers;
   let pawIcon;
+  let cityIcon;
 
   if (window.L) {
     mapElement.hidden = false;
+    mapLegend.hidden = false;
     map = L.map(mapElement, { scrollWheelZoom: false }).setView([42, -52], 3);
     pawIcon = L.divIcon({
       className: "beacon-paw-pin",
@@ -57,6 +74,13 @@ async function showBeaconStats() {
       iconSize: [30, 30],
       iconAnchor: [15, 15],
       popupAnchor: [0, -15],
+    });
+    cityIcon = L.divIcon({
+      className: "beacon-paw-pin beacon-city-pin",
+      html: '<span aria-hidden="true">•</span>',
+      iconSize: [22, 22],
+      iconAnchor: [11, 11],
+      popupAnchor: [0, -11],
     });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
@@ -69,16 +93,25 @@ async function showBeaconStats() {
     mapStatus.textContent = "Map unavailable. Scan counts are listed below.";
   }
 
-  function render() {
-    // The first calendar year's totals are the same as the lifetime totals.
-    const counter = "all";
+  function render(resetView = false) {
+    const currentYear = new Date().getUTCFullYear();
+    yearOption.disabled = (stats.year ?? stats.allTimeCalendarYear) !== currentYear;
+    if (yearOption.disabled && yearOption.checked) {
+      period.querySelector('input[value="all"]').checked = true;
+    }
+    yearOption.labels[0].textContent = yearOption.disabled
+      ? `Current year (${currentYear}) unavailable`
+      : `Current year (${currentYear})`;
+    const counter = yearOption.checked && stats.year ? "year" : "all";
     const visibleCities = stats.cities.filter(city => city[counter] > 0)
       .sort((a, b) => b[counter] - a[counter]);
+    const cityPoints = new Map();
     let pinnedCount = 0;
     destinations.replaceChildren();
     markers?.clearLayers();
 
     for (const city of visibleCities) {
+      const points = [];
       const label = `${city.name} · ${scanCount(city[counter])}`;
       const listItem = document.createElement("li");
       const details = document.createElement("details");
@@ -86,8 +119,9 @@ async function showBeaconStats() {
       heading.textContent = label;
       details.append(heading);
       const venues = (city.venues ?? []).filter(venue => venue[counter] > 0);
-      const breakdown = document.createElement(venues.length ? "ul" : "p");
-      if (venues.length) {
+      const cityOnly = Math.max(0, city[counter] - venues.reduce((total, venue) => total + venue[counter], 0));
+      const breakdown = document.createElement("ul");
+      if (venues.length || cityOnly) {
         breakdown.className = "list-disc pl-6";
         for (const venue of venues) {
           const item = document.createElement("li");
@@ -95,6 +129,7 @@ async function showBeaconStats() {
           const location = venueLocations[city.name]?.[venue.name];
           item.textContent = label;
           if (location) {
+            points.push(location);
             pinnedCount += venue[counter];
             if (markers) {
               const popup = document.createElement("div");
@@ -132,12 +167,30 @@ async function showBeaconStats() {
           }
           breakdown.append(item);
         }
-      } else {
-        breakdown.textContent = "Venue counts unavailable for this snapshot.";
+        if (cityOnly) {
+          const item = document.createElement("li");
+          item.textContent = `City only · ${scanCount(cityOnly)}`;
+          breakdown.append(item);
+          const center = cityCenters[city.name];
+          if (center) {
+            points.push(center);
+            pinnedCount += cityOnly;
+            if (markers) {
+              const label = `${city.name} · ${scanCount(cityOnly)} without a venue`;
+              const popup = document.createElement("strong");
+              popup.textContent = label;
+              const marker = L.marker(center, { icon: cityIcon, title: label })
+                .bindPopup(popup)
+                .addTo(markers);
+              marker.getElement()?.setAttribute("aria-label", label);
+            }
+          }
+        }
       }
       details.append(breakdown);
       listItem.append(details);
       destinations.append(listItem);
+      if (points.length) cityPoints.set(city.name, points);
     }
 
     if (stats.unmapped[counter] > 0) {
@@ -145,18 +198,65 @@ async function showBeaconStats() {
       item.textContent = `Legacy/unmapped · ${scanCount(stats.unmapped[counter])}`;
       destinations.append(item);
     }
-    const scope = period.value === "year" ? String(currentYear) : "All time";
-    summary.textContent = `${scope}: ${scanCount(stats.total[counter])} · ${format.format(stats.total[counter] - pinnedCount)} without a venue pin`;
-    if (markers?.getLayers().length) {
-      map.fitBounds(markers.getBounds(), { maxZoom: 8, padding: [30, 30] });
-    } else if (map) {
-      map.setView([42, -52], 3);
+    const scope = yearOption.checked ? String(currentYear) : "All time";
+    summary.textContent = `${scope}: ${scanCount(stats.total[counter])} · ${format.format(stats.total[counter] - pinnedCount)} without a map pin`;
+    if (map) {
+      if (!cityPoints.has(activeCity)) activeCity = "";
+      shortcuts.hidden = !cityPoints.size;
+      shortcuts.replaceChildren();
+      const setView = city => {
+        if (cityPoints.has(city)) {
+          map.fitBounds(cityPoints.get(city), { maxZoom: 15, padding: [30, 30] });
+        } else if (markers.getLayers().length) {
+          map.fitBounds(markers.getBounds(), { maxZoom: 8, padding: [30, 30] });
+        } else {
+          map.setView([42, -52], 3);
+        }
+      };
+      for (const city of ["", ...cityPoints.keys()]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "beacon-city-shortcut";
+        button.textContent = city || "Show all";
+        button.setAttribute("aria-pressed", String(city === activeCity));
+        button.addEventListener("click", () => {
+          activeCity = city;
+          for (const control of shortcuts.children) {
+            control.setAttribute("aria-pressed", String(control === button));
+          }
+          setView(city);
+        });
+        shortcuts.append(button);
+      }
+      if (resetView) setView(activeCity);
     }
   }
 
+  function showUpdateTime(failed = false) {
+    if (!stats.updatedAt) {
+      updated.textContent = "Showing the saved scan snapshot while live counts are unavailable.";
+      return;
+    }
+    const time = new Date(stats.updatedAt).toLocaleString();
+    updated.textContent = `${failed ? "Live refresh unavailable. " : ""}Last updated ${time}`;
+  }
+
   period.disabled = false;
-  period.addEventListener("change", render);
-  render();
+  period.addEventListener("change", () => render(true));
+  render(true);
+  showUpdateTime();
+  setInterval(async () => {
+    try {
+      const next = await loadStats(destinations.dataset.liveUrl);
+      const changed = next.year !== stats.year || JSON.stringify(next.cities) !== JSON.stringify(stats.cities)
+        || JSON.stringify(next.total) !== JSON.stringify(stats.total);
+      stats = next;
+      if (changed) render();
+      showUpdateTime();
+    } catch {
+      showUpdateTime(true);
+    }
+  }, 60000);
 }
 
 showBeaconStats().catch(() => {
