@@ -1,0 +1,136 @@
+{
+  "total": {
+    "all": 176,
+    "session": 176
+  },
+  "unmapped": {
+    "all": 18,
+    "session": 18
+  },
+  "cities": [
+    {
+      "name": "Tap Fallback",
+      "all": 12,
+      "session": 12,
+      "venues": [
+        {
+          "name": "Tap",
+          "all": 12,
+          "session": 12
+        }
+      ]
+    },
+    {
+      "name": "Atlanta",
+      "all": 109,
+      "session": 109,
+      "venues": [
+        {
+          "name": "Eagle Atlanta",
+          "all": 53,
+          "session": 53
+        },
+        {
+          "name": "River's Edge",
+          "all": 3,
+          "session": 3
+        },
+        {
+          "name": "Heretic",
+          "all": 39,
+          "session": 39
+        },
+        {
+          "name": "Atlanta Conventions",
+          "all": 11,
+          "session": 11
+        }
+      ]
+    },
+    {
+      "name": "London",
+      "all": 15,
+      "session": 15,
+      "venues": [
+        {
+          "name": "Central Station Public House",
+          "all": 12,
+          "session": 12
+        },
+        {
+          "name": "Comptons",
+          "all": 2,
+          "session": 2
+        },
+        {
+          "name": "The Duke of Wellington",
+          "all": 1,
+          "session": 1
+        },
+        {
+          "name": "Eagle London",
+          "all": 0,
+          "session": 0
+        },
+        {
+          "name": "Royal Vauxhall Tavern",
+          "all": 0,
+          "session": 0
+        },
+        {
+          "name": "The Steel Yard",
+          "all": 0,
+          "session": 0
+        }
+      ]
+    },
+    {
+      "name": "Manchester",
+      "all": 0,
+      "session": 0,
+      "venues": [
+        {
+          "name": "Manchester Eagle",
+          "all": 0,
+          "session": 0
+        }
+      ]
+    },
+    {
+      "name": "Augusta",
+      "all": 13,
+      "session": 13,
+      "venues": [
+        {
+          "name": "Parliament Resort",
+          "all": 13,
+          "session": 13
+        }
+      ]
+    },
+    {
+      "name": "Cruise",
+      "all": 6,
+      "session": 6,
+      "venues": [
+        {
+          "name": "Brilliant Lady",
+          "all": 6,
+          "session": 6
+        }
+      ]
+    },
+    {
+      "name": "Salt Lake City",
+      "all": 3,
+      "session": 3,
+      "venues": [
+        {
+          "name": "Club Try-Angles",
+          "all": 3,
+          "session": 3
+        }
+      ]
+    }
+  ]
+}
