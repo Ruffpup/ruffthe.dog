@@ -6,24 +6,50 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="referrer" content="no-referrer">
   <title>Welcome | Ruff the Dog</title>
+  <link rel="icon" href="/ruffparty/logo.png">
+  <script>
+    try {
+      const preference = localStorage.getItem("color-theme");
+      document.documentElement.classList.toggle("dark", preference === "dark" || (!preference && matchMedia("(prefers-color-scheme: dark)").matches));
+    } catch { document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches); }
+  </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script defer src="/js/event-welcome.js?v=6"></script>
   <style>
-    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151515; color: #f8f4ef; }
+    :root { color-scheme: light; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; --page: #f5f5f5; --ink: #334155; --nav: #334155; --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa; background: var(--page); color: var(--ink); }
+    :root.dark { color-scheme: dark; --page: #262626; --ink: #f8f4ef; --nav: #94a3b8; --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515; }
     * { box-sizing: border-box; } body { margin: 0; }
     main { max-width: 640px; padding: 36px 20px 56px; margin: 0 auto; }
-    header { border-bottom: 2px solid #f58b27; padding-bottom: 19px; margin-bottom: 24px; }
-    h1 { font-size: clamp(2rem, 8vw, 3rem); line-height: 1.1; margin: 0; }
+    .site-header { position: sticky; top: 0; z-index: 1000; background: var(--page); }
+    .site-header-inner { max-width: 1280px; margin: auto; display: flex; align-items: center; justify-content: space-between; padding: 16px; gap: 16px; min-height: 64px; }
+    .site-brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 600; line-height: 32px; white-space: nowrap; }
+    .site-brand img { width: 32px; height: 32px; object-fit: contain; }
+    .site-header a { text-decoration: none; color: var(--nav); }
+    .site-header a:hover, .site-header button:hover { color: #6366f1; }
+    .site-nav { display: flex; align-items: center; gap: 32px; font-size: 20px; line-height: 28px; }
+    .site-controls { display: flex; align-items: center; gap: 32px; }
+    .site-header .header-button { background: transparent; color: var(--nav); border: 0; padding: 0; margin: 0; min-height: 32px; width: 32px; font: inherit; font-size: 26px; line-height: 1; }
+    .site-header #mobile-toggle { display: none; }
+    .menu-bars { display: block; width: 28px; height: 3px; background: currentColor; border-radius: 2px; margin: auto; box-shadow: 0 -8px currentColor, 0 8px currentColor; }
+    #mobile-navigation { position: absolute; inset: 100% 0 auto; background: var(--page); min-height: calc(100vh - 64px); text-align: center; padding: 32px 16px; }
+    #mobile-navigation a { display: block; padding: 8px; font-size: 36px; }
+    @media (max-width: 767px) {
+      .site-nav { display: none; }
+      .site-controls { gap: 16px; }
+      .site-header #mobile-toggle { display: block; }
+    }
+    @media (min-width: 768px) { #mobile-navigation { display: none !important; } }
+    @media (max-width: 350px) { .site-brand { font-size: 20px; gap: 8px; } .site-controls { gap: 8px; } }
+    h1 { font-size: clamp(2rem, 8vw, 2.5rem); line-height: 1.2; margin: 0 0 24px; font-weight: 800; }
     h2 { font-size: 1.15rem; margin: 0 0 12px; }
-    .brand { color: #ffcf44; font-size: .9rem; margin: 0 0 8px; font-weight: 650; }
-    .card { background: #202020; border: 1px solid #3c3c3c; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
     .attendance-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .count { display: block; color: #ffcf44; font-size: clamp(1.8rem, 7vw, 2.5rem); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
-    .muted, small { color: #c3beb9; } .room { color: #ffcf44; font-weight: 700; }
+    .count { display: block; color: var(--accent); font-size: clamp(1.8rem, 7vw, 2.5rem); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .muted, small { color: var(--muted); } .room { color: var(--accent); font-weight: 700; }
     .address { white-space: pre-wrap; margin: 8px 0; } #welcome-message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 22px; line-height: 1.65; }
     .time-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 8px; }
-    .time-grid dt { color: #c3beb9; font-size: .9rem; } .time-grid dd { margin: 4px 0 0; font-weight: 700; color: #ffcf44; }
+    .time-grid dt { color: var(--muted); font-size: .9rem; } .time-grid dd { margin: 4px 0 0; font-weight: 700; color: var(--accent); }
     #event-date { font-weight: 650; margin: 0 0 16px; }
     #location-map { position: relative; isolation: isolate; z-index: 0; width: 100%; height: 260px; border: 0; border-radius: 9px; margin-top: 14px; background: #303030; color-scheme: light; }
     /* Match the Ruff Beacon's venue pin. */
@@ -34,26 +60,68 @@
     .beacon-paw-print::after { top: 5px; left: 0; width: 4px; height: 5px; border-radius: 50%; box-shadow: 4px -4px currentColor, 10px -4px currentColor, 14px 0 currentColor; }
     label { display: block; margin-bottom: 8px; font-weight: 600; }
     input[type="text"], button { width: 100%; font: inherit; border-radius: 9px; min-height: 46px; padding: 12px; }
-    input[type="text"] { background: #151515; border: 1px solid #696969; color: #fff; }
+    input[type="text"] { background: var(--field); border: 1px solid #888; color: var(--ink); }
     .field { margin-bottom: 16px; } .field small { display: block; margin-top: 6px; line-height: 1.45; }
     .opt-in { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-weight: 500; line-height: 1.45; }
     .opt-in input { flex: 0 0 auto; width: 19px; height: 19px; margin: 2px 0 0; accent-color: #ff9e38; }
-    .opt-in:has(input:disabled) { color: #c3beb9; cursor: default; }
+    .opt-in:has(input:disabled) { color: var(--muted); cursor: default; }
     button { border: 0; background: #ff9e38; color: #17130d; font-weight: 750; cursor: pointer; margin-top: 12px; }
     button:disabled { opacity: .6; cursor: default; }
-    #directions { color: #ffcf44; display: inline-block; margin-top: 12px; }
-    #party-status { color: #ffcf44; font-weight: 700; margin: 0 0 16px; }
+    #directions { color: var(--accent); display: inline-block; margin-top: 12px; }
+    #party-status { color: var(--accent); font-weight: 700; margin: 0 0 16px; }
     #expectations-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 0; }
-    #host-contact { color: #ffcf44; }
-    #cancel-rsvp { background: transparent; border: 1px solid #777; color: #f8f4ef; }
+    #host-contact { color: var(--accent); }
+    #cancel-rsvp { background: transparent; border: 1px solid #777; color: var(--ink); }
     :focus-visible { outline: 3px solid #ffcf44; outline-offset: 3px; }
     #rsvp-status, #load-status { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body data-event-api="/telegram/event-welcome/7a8e28fb9c05fee6c7d3ee1c9d9bfbc0">
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="site-brand" href="/"><img src="/ruffparty/logo.png" alt=""><span>Ruff the Dog</span></a>
+      <div class="site-controls">
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="/">Home</a><a href="/classes/">Classes</a><a href="/blog/">Blog</a><a href="/beacon-map/">Ruff Beacon</a><a href="/about/">About</a>
+        </nav>
+        <button type="button" id="theme-toggle" class="header-button" aria-label="Switch color theme"><span aria-hidden="true">&#9728;</span></button>
+        <button type="button" id="mobile-toggle" class="header-button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-navigation"><span class="menu-bars" aria-hidden="true"></span></button>
+      </div>
+    </div>
+    <nav id="mobile-navigation" aria-label="Mobile navigation" hidden>
+      <a href="/">Home</a><a href="/classes/">Classes</a><a href="/blog/">Blog</a><a href="/beacon-map/">Ruff Beacon</a><a href="/about/">About</a>
+    </nav>
+  </header>
+  <script>
+    (() => {
+      const root = document.documentElement, theme = document.getElementById("theme-toggle");
+      const toggle = document.getElementById("mobile-toggle"), menu = document.getElementById("mobile-navigation");
+      function syncTheme() {
+        const dark = root.classList.contains("dark");
+        theme.firstElementChild.textContent = dark ? "\u2600" : "\u263e";
+        theme.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+      }
+      theme.addEventListener("click", () => {
+        const dark = root.classList.toggle("dark");
+        try { localStorage.setItem("color-theme", dark ? "dark" : "light"); } catch {}
+        syncTheme();
+      });
+      function setMenu(open) {
+        menu.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
+      }
+      toggle.addEventListener("click", () => setMenu(menu.hidden));
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !menu.hidden) { setMenu(false); toggle.focus(); }
+      });
+      matchMedia("(min-width: 768px)").addEventListener("change", () => setMenu(false));
+      syncTheme();
+    })();
+  </script>
   <main>
-    <header><p class="brand">Ruff the Dog · 🐾</p><h1>Welcome</h1></header>
+    <h1>Welcome</h1>
     <p id="party-status" role="status" hidden></p>
     <p id="welcome-message" hidden></p>
     <div class="card attendance-card" aria-label="Event attendance">
