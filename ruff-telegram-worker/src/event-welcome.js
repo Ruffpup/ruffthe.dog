@@ -368,7 +368,7 @@ async function notifyNewRsvp(env,result) {
   ].join("\n")
   try {
     await createTelegram(credentials).sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,
-      {inline_keyboard:[[{text:"Manage guests",callback_data:"ew:guests:0"},{text:"Event menu",callback_data:"ew:menu"}]]},
+      {inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}]]},
       undefined,{link_preview_options:{is_disabled:true}})
   } catch {
     // An unavailable Telegram API must never undo a saved RSVP or expose secrets.
@@ -449,31 +449,59 @@ async function publishDraft(env, send, chatId, token) {
   await send(chatId, `Location published. ${pin ? `Map pin: ${pin.lat}, ${pin.lon}. Please verify it on the page; /event_pin can adjust it.` : "Address saved, but no map pin was found. Use /event_pin latitude longitude."}\n${EVENT_URL}`, roomMenu(result))
 }
 
+const eventButton = (text, callback_data) => ({text,callback_data})
+const backButton = () => eventButton("🏠 Event menu","ew:menu")
+const keyboard = (...rows) => ({inline_keyboard:rows})
+
 function eventMenu() {
-  return { inline_keyboard: [
-    [{ text: "Event status", callback_data: "ew:status" }, { text: "Open welcome page", url: EVENT_URL }],
-    [{ text: "Edit event title", callback_data: "ew:field:title" }],
-    [{ text: "Edit event location", callback_data: "ew:start" }, { text: "Edit event date", callback_data: "ew:field:date" }],
-    [{ text: "Edit event times", callback_data: "ew:field:times" }],
-    [{ text: "Party status / RSVPs", callback_data: "ew:controls" }, { text: "Set capacity", callback_data: "ew:field:capacity" }],
-    [{ text: "Room visibility", callback_data: "ew:room_menu" }],
-    [{ text: "Update room", callback_data: "ew:field:room" }, { text: "Adjust map pin", callback_data: "ew:field:pin" }],
-    [{ text: "Edit welcome text", callback_data: "ew:field:message" }],
-    [{ text: "Party expectations", callback_data: "ew:field:expectations" }, { text: "Host contact", callback_data: "ew:field:contact" }],
-    [{ text: "Manage guests", callback_data: "ew:guests:0" }, { text: "Group invitations", callback_data: "ew:group" }],
-    [{ text: "Add a guest", callback_data: "ew:field:add" }, { text: "Clear all guests", callback_data: "ew:clear_guests" }],
-    [{ text: "Clear all visits", callback_data: "ew:clear_visits" }, { text: "Clear location", callback_data: "ew:clear_location" }],
-    [{ text: "Clear event times", callback_data: "ew:clear_times" }],
-    [{ text: "Archive event", callback_data: "ew:archive" }, { text: "Past events", callback_data: "ew:archives" }]
-  ] }
+  return keyboard(
+    [eventButton("📊 Event status","ew:status"),{text:"🌐 Open page",url:EVENT_URL}],
+    [eventButton("📝 Event details","ew:section:details"),eventButton("📍 Location & timing","ew:section:location")],
+    [eventButton("👥 Guests","ew:section:guests"),eventButton("🎛️ Live controls","ew:controls")],
+    [eventButton("⚙️ Admin & archive","ew:section:admin")]
+  )
+}
+
+function eventSection(section) {
+  const sections = {
+    details: ["📝 Event details",keyboard(
+      [eventButton("🏷️ Edit event title","ew:field:title")],
+      [eventButton("💬 Welcome text","ew:field:message"),eventButton("📋 Party expectations","ew:field:expectations")],
+      [eventButton("📱 Host contact","ew:field:contact")],
+      [backButton()]
+    )],
+    location: ["📍 Location & timing",keyboard(
+      [eventButton("🏨 Hotel / venue setup","ew:start")],
+      [eventButton("🚪 Update room","ew:field:room"),eventButton("📍 Adjust map pin","ew:field:pin")],
+      [eventButton("📅 Event date","ew:field:date"),eventButton("🕒 Event times","ew:field:times")],
+      [backButton()]
+    )],
+    guests: ["👥 Guests & check-in",keyboard(
+      [eventButton("📋 Guest list & check-in","ew:guests:0")],
+      [eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")],
+      [backButton()]
+    )],
+    admin: ["⚙️ Admin & archive\n\nReset actions require confirmation.",keyboard(
+      [eventButton("📚 Past events","ew:archives")],
+      [eventButton("🗄️ Archive event","ew:archive")],
+      [eventButton("⚠️ Clear all guests","ew:clear_guests"),eventButton("🧹 Clear visits","ew:clear_visits")],
+      [eventButton("🧹 Clear location","ew:clear_location"),eventButton("🧹 Clear times","ew:clear_times")],
+      [backButton()]
+    )]
+  }
+  return Object.hasOwn(sections,section) ? sections[section] : null
 }
 function roomMenu(s) {
-  return {inline_keyboard:[[{text:s.roomReleased?"Hide room number":"Release room number",callback_data:s.roomReleased?"ew:room:hide":"ew:room:show"}],[{text:"Event menu",callback_data:"ew:menu"}]]}
+  return keyboard([eventButton(s.roomReleased?"🔒 Hide room number":"🔓 Release room number",s.roomReleased?"ew:room:hide":"ew:room:show")],
+    [eventButton("🎛️ Live controls","ew:controls"),backButton()])
 }
 async function sendControls(env,send,chatId) {
   const s = await eventCall(env,"status")
-  const rows = Object.entries(partyStatuses).map(([key,label])=>[{text:(s.partyStatus===key?"✓ ":"")+label,callback_data:`ew:party:${key}`}])
-  rows.push([{text:s.rsvpOpen?"Close RSVPs":"Open RSVPs",callback_data:s.rsvpOpen?"ew:rsvp:close":"ew:rsvp:open"}],[{text:"Event menu",callback_data:"ew:menu"}])
+  const icons = {preparing:"🟡",open:"🟢",full:"🟠",ended:"🔴"}
+  const buttons = Object.entries(partyStatuses).map(([key,label])=>eventButton(`${s.partyStatus===key?"✓ ":""}${icons[key]} ${label}`,`ew:party:${key}`))
+  const rows = [buttons.slice(0,2),buttons.slice(2)]
+  rows.push([eventButton(s.rsvpOpen?"🔒 Close RSVPs":"🔓 Open RSVPs",s.rsvpOpen?"ew:rsvp:close":"ew:rsvp:open")],
+    [eventButton("👥 Set capacity","ew:field:capacity"),eventButton("🚪 Room visibility","ew:room_menu")],[backButton()])
   await send(chatId,`Party: ${partyStatuses[s.partyStatus]}\nRSVPs: ${s.rsvpOpen?"Open":"Closed"}\nAt capacity status places new guests on the waitlist. Ending closes RSVPs and hides the room.`,{inline_keyboard:rows}); return true
 }
 
@@ -544,17 +572,16 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   const guests = roster.slice(page * GUEST_PAGE_SIZE, (page + 1) * GUEST_PAGE_SIZE)
   const rows = guests.map((g,i) => {
     const n = page*GUEST_PAGE_SIZE+i+1
-    const row = [{ text: `Remove #${n}: ${Array.from(g.name).slice(0, 40).join("")}`, callback_data: `ew:remove:${g.id}` }]
-    if (!g.waiting) row.push({text:`${g.checkedIn?"Undo":"Check in"} #${n}`,callback_data:`ew:check:${g.id}:${g.checkedIn?0:1}`})
+    const row = [{ text: `❌ Remove #${n}: ${Array.from(g.name).slice(0, 40).join("")}`, callback_data: `ew:remove:${g.id}` }]
+    if (!g.waiting) row.push({text:`${g.checkedIn?"↩️ Undo":"✅ Check in"} #${n}`,callback_data:`ew:check:${g.id}:${g.checkedIn?0:1}`})
     return row
   })
   const nav = []
-  if (page > 0) nav.push({ text: "Previous", callback_data: `ew:guests:${page - 1}` })
-  if (page + 1 < pages) nav.push({ text: "Next", callback_data: `ew:guests:${page + 1}` })
+  if (page > 0) nav.push({ text: "⬅️ Previous", callback_data: `ew:guests:${page - 1}` })
+  if (page + 1 < pages) nav.push({ text: "Next ➡️", callback_data: `ew:guests:${page + 1}` })
   if (nav.length) rows.push(nav)
-  if (roster.length) rows.push([{ text: "Clear all guests", callback_data: "ew:clear_guests" }])
-  rows.push([{ text: "Add guest", callback_data: "ew:field:add" }])
-  rows.push([{ text: "Event menu", callback_data: "ew:menu" }])
+  rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")])
+  rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
   return true
 }
@@ -573,6 +600,12 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   await answer(callbackId, "Event welcome")
   if (!env.EVENT_WELCOME) { await send(chatId, "Event service unavailable."); return true }
   if (callback === "ew:menu") return handleEventCommand("/event", env, send, chatId)
+  if (callback.startsWith("ew:section:")) {
+    const section = eventSection(callback.slice("ew:section:".length))
+    if (!section) { await send(chatId,"Unknown menu. Use /event.",eventMenu()); return true }
+    await send(chatId,...section)
+    return true
+  }
   if (callback === "ew:status") return handleEventCommand("/event_status", env, send, chatId)
   if (callback === "ew:group") return handleEventCommand("/event_group", env, send, chatId)
   if (callback === "ew:controls") return sendControls(env,send,chatId)
@@ -673,9 +706,11 @@ export async function handleEventCommand(message, env, send, chatId) {
   if (!env.EVENT_WELCOME) { await send(chatId, "Event service unavailable."); return true }
   let result
   switch (command) {
-    case "/event":
-      await send(chatId, `Event welcome page\n${EVENT_URL}\n\nAnyone with the link can see published details and a released room number. Guest names and Telegram usernames are only shown here.`, eventMenu())
+    case "/event": {
+      const s = await eventCall(env,"status")
+      await send(chatId, `🐾 Ruff Party\n${s.title}\n${EVENT_URL}\n\n📅 ${displayDate(s.eventDate)}\n🎛️ ${partyStatuses[s.partyStatus]} • RSVPs ${s.rsvpOpen?"open":"closed"}\n👥 ${s.confirmed} confirmed • ${s.waitlisted} waitlisted\n📊 ${s.visits} link visits`, eventMenu())
       return true
+    }
     case "/event_status": {
       const s = await eventCall(env, "status")
       const excerpt = Array.from(s.message).slice(0,600).join("")
@@ -748,7 +783,7 @@ export async function handleEventCommand(message, env, send, chatId) {
         if (page.length + line.length > 3800) { await send(chatId, page); page = `${heading} (continued)\n` }
         page += line
       }
-      await send(chatId, page, {inline_keyboard:[[{text:"Event menu",callback_data:"ew:menu"}]]}); return true
+      await send(chatId, page, keyboard([eventButton("👥 Guests menu","ew:section:guests"),backButton()])); return true
     }
     case "/event_remove":
       if (!arg) return sendGuestPage(env, send, chatId)

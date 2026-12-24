@@ -21,7 +21,8 @@ describe("independent event welcome", () => {
     const click=label=>action(send.mock.calls.at(-1)[2].inline_keyboard.flat().find(b=>b.text===label).callback_data)
     expect((await get()).title).toBe("Welcome")
     await handleEventCommand("/event",env,send,42)
-    await click("Edit event title")
+    await click("📝 Event details")
+    await click("🏷️ Edit event title")
     await handleEventCommand("Line one\nLine two",env,send,42)
     expect(send.mock.calls.at(-1)[1]).toContain("one-line event title")
     await handleEventCommand("Ruff's Barkday After Dark 🐾",env,send,42)
@@ -386,14 +387,33 @@ describe("independent event welcome", () => {
     expect((await worker.fetch(forged,env)).status).toBe(403)
     expect((await eventCall(env,"status")).confirmed).toBe(2)
   })
-  it("uses the short share link and exposes all event actions with buttons", async () => {
-    const {env} = harness(), send = vi.fn(async()=>{})
+  it("uses a compact dashboard with categorized event actions and back navigation", async () => {
+    const {env} = harness(), send = vi.fn(async()=>{}), answer = vi.fn(async()=>{})
     await handleEventCommand("/event",env,send,42)
     expect(EVENT_URL).toBe("https://ruffthe.dog/ruffparty/")
     expect(send.mock.calls[0][1]).toContain(EVENT_URL)
-    const buttons = send.mock.calls[0][2].inline_keyboard.flat()
-    for (const action of ["ew:status","ew:start","ew:field:times","ew:field:date","ew:field:room","ew:field:pin","ew:field:message","ew:guests:0","ew:group","ew:field:add","ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times"]) expect(buttons.some(b=>b.callback_data===action)).toBe(true)
-    expect(buttons.some(b=>b.url===EVENT_URL)).toBe(true)
+    const root = send.mock.calls[0][2].inline_keyboard.flat()
+    expect(root).toHaveLength(7)
+    expect(root.some(b=>b.url===EVENT_URL)).toBe(true)
+    expect(root.some(b=>b.callback_data==="ew:status")).toBe(true)
+    expect(root.some(b=>b.callback_data?.startsWith("ew:clear_"))).toBe(false)
+    const actions = {
+      "ew:section:details":["ew:field:title","ew:field:message","ew:field:expectations","ew:field:contact"],
+      "ew:section:location":["ew:start","ew:field:times","ew:field:date","ew:field:room","ew:field:pin"],
+      "ew:section:guests":["ew:guests:0","ew:group","ew:field:add"],
+      "ew:controls":["ew:party:preparing","ew:party:open","ew:party:full","ew:party:ended","ew:rsvp:close","ew:field:capacity","ew:room_menu"],
+      "ew:section:admin":["ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times","ew:archive","ew:archives"]
+    }
+    for (const [section,expected] of Object.entries(actions)) {
+      expect(root.some(b=>b.callback_data===section)).toBe(true)
+      await handleEventCallback(section,env,send,answer,42,"cb")
+      const buttons=send.mock.calls.at(-1)[2].inline_keyboard.flat()
+      for (const action of expected) expect(buttons.some(b=>b.callback_data===action)).toBe(true)
+      expect(buttons.some(b=>b.callback_data==="ew:menu")).toBe(true)
+      await handleEventCallback("ew:menu",env,send,answer,42,"cb")
+      expect(send.mock.calls.at(-1)[2].inline_keyboard.flat()).toEqual(root)
+    }
+    expect((await eventCall(env,"status")).confirmed).toBe(1)
   })
   it("accepts guided room, message, pin and manual guest edits with explicit save and cancel", async () => {
     const {env} = harness(), send = vi.fn(async()=>{}), answer = vi.fn(async()=>{})

@@ -83,7 +83,7 @@ In your new private Ruff Party bot chat, use:
 | `/event_pin 33.76 -84.39` | Manually set/correct map coordinates (example only) |
 | `/event_clear_location` | Prompt to clear hotel, address, map and room |
 | `/event_message Welcome text` | Update body copy (`-` clears it) |
-| `/event_guests` | Manage confirmed guests and the waitlist; check in, undo check-in, remove, or clear all |
+| `/event_guests` | Manage confirmed guests and the waitlist; check in, undo check-in, remove, or add guests |
 | `/event_group` | View only guests who opted in to an attendee Telegram group invitation (manual invitations) |
 | `/event_add Pup Name` | Manually confirm a guest |
 | `/event_remove 2` | Prompt to remove the guest currently displayed as number 2 |
@@ -101,7 +101,7 @@ Only the public hotel address is sent to OpenStreetMap's Nominatim geocoder upon
 
 The guided setup keeps unpublished changes private for up to 15 minutes between steps. Reply with the hotel, address and room when prompted, or use the Keep current and No room yet buttons. Publishing requires explicit confirmation; Cancel discards the draft without touching the live details. Other slash commands remain available while setting up the event.
 
-All event actions are available as buttons from `/event` or the guest menu. Room, map pin, welcome text, manual guest add, event date and event times open guided prompts with Save/Cancel; their slash commands remain available. The date picker supports navigating months, choosing a day, entering an ISO date, and clearing the date. The time picker supports quick start-time buttons, end-time suggestions relative to the selected start, custom times such as `8:30 PM` or `20:30`, and `Until we finish`. Times are displayed in venue-local time without automatic timezone conversion; an end time earlier than the start is labeled next day. The date and times can be set independently; they're hidden until configured.
+The compact `/event` dashboard shows private counts and current status. Its emoji-labeled categories are Event details (title, welcome, expectations, host contact), Location & timing (hotel, room, pin, date, time), Guests (list, check-ins, add and group invitations), Live controls (party status, RSVP availability, capacity and room visibility), and Admin & archive (history, archive and confirmed resets). Each submenu has an Event menu button to return. Room, map pin, welcome text, manual guest add, event date and event times open guided prompts with Save/Cancel; their slash commands remain available. The date picker supports navigating months, choosing a day, entering an ISO date, and clearing the date. The time picker supports quick start-time buttons, end-time suggestions relative to the selected start, custom times such as `8:30 PM` or `20:30`, and `Until we finish`. Times are displayed in venue-local time without automatic timezone conversion; an end time earlier than the start is labeled next day. The date and times can be set independently; they're hidden until configured.
 
 The welcome-text editor accepts up to 16,000 characters across multiple Telegram messages. Paragraph breaks and emoji are preserved; separate messages are joined with a blank line. Review, undo the last part, continue editing, clear, or cancel before saving. Long previews are split into Telegram-sized messages.
 
