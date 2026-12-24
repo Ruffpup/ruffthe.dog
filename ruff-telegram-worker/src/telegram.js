@@ -42,7 +42,8 @@ export function createTelegram(env) {
     chatId,
     text,
     reply_markup,
-    parse_mode
+    parse_mode,
+    options = {}
   ) =>
     telegram("sendMessage", {
       chat_id: chatId,
@@ -50,7 +51,8 @@ export function createTelegram(env) {
       ...(reply_markup
         ? { reply_markup }
         : {}),
-      ...(parse_mode ? { parse_mode } : {})
+      ...(parse_mode ? { parse_mode } : {}),
+      ...(options.link_preview_options ? {link_preview_options:options.link_preview_options} : {})
     })
 
   const editMessage = (

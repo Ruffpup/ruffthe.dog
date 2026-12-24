@@ -34,12 +34,45 @@ cd ruff-telegram-worker
 npm.cmd run deploy
 ```
 
-In your existing private Telegram bot chat, use:
+### Dedicated Ruff Party Telegram bot
+
+Ruff Party has its own bot, while Ruff Beacon stays on the original bot. Both
+use the same Worker, but different tokens and authenticated webhook routes.
+Party commands and RSVP notifications are sent only to the existing authorized
+private owner chat (the same Telegram user ID, in a different bot conversation).
+Existing event data and the public welcome URL are unchanged. During cutover,
+the old bot retains party controls until all three new credentials are configured.
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), type `/newbot`,
+   choose a name and a unique username ending in `bot`.
+2. Open your new bot and press **Start**.
+3. Deploy the Telegram Worker using the command above, then in that same
+   directory run the setup script:
+
+```powershell
+.\setup-party-bot.ps1
+```
+
+Paste the **new** BotFather token into the hidden local prompt, not into chat or
+source code. The script verifies the bot identity, stores the token plus two
+random secrets using Wrangler, registers the bot's webhook, and sets its
+command menu. It does not change the Beacon bot or tap worker.
+If setup fails, rerun the script with the same new token; do not use the Beacon token.
+
+New confirmed or waitlisted web RSVPs trigger a private message with the
+name, optional Telegram handle, group-invite preference and totals, plus
+buttons for guest management and the event menu. Retries, duplicate entries,
+host RSVPs, page visits, and manual owner entries do not send notifications.
+If Telegram is unavailable, the RSVP remains saved; use the guest roster to
+verify attendance. The notification is best-effort, not a guaranteed delivery queue.
+
+In your new private Ruff Party bot chat, use:
 
 | Command | Purpose |
 | --- | --- |
 | `/event` | Show commands and share link |
 | `/event_status` | View details, visit and guest counts |
+| `/event_title` | Edit the event title with a preview and confirmation; type `-` to restore Welcome |
 | `/event_location` | Start guided hotel, address, and room setup, then review and publish; also available from the `/event` menu |
 | `/event_location Hotel name \| full public hotel address \| room number` | Optional one-line shortcut to set location and attempt to find the map pin |
 | `/event_cancel` | Cancel an active guided location setup |

@@ -1,7 +1,8 @@
 import { createScheduling } from "./scheduling.js"
 import { beaconCall } from "./beacon-client.js"
 import { config, buildSelectionLabel } from "./config.js"
-import { authorizeRequest } from "./auth.js"
+import { authorizeRequest, partyCredentials, PARTY_WEBHOOK_PREFIX } from "./auth.js"
+import { partyWebhook } from "./party-bot.js"
 import { getCity, getVenue, getEvent, getSelectionParts } from "./config.js"
 import { replyKeyboards, cityKeyboard, venueKeyboard, eventKeyboard, cityPanelText, venuePanelText, eventPanelText, selectionSavedText } from "./keyboards.js"
 import { createTelegram } from "./telegram.js"
@@ -27,8 +28,10 @@ function scheduleTime(value) {
 }
 
 export default {
-  async fetch(request, env) {
-    if (new URL(request.url).pathname === EVENT_API) return publicEvent(request, env)
+  async fetch(request, env, ctx) {
+    const pathname = new URL(request.url).pathname
+    if (pathname === EVENT_API) return publicEvent(request, env, ctx)
+    if (pathname.startsWith(PARTY_WEBHOOK_PREFIX)) return partyWebhook(request,env)
     if (["GET", "HEAD"].includes(request.method) && new URL(request.url).pathname === "/telegram/beacon-map-stats") {
       return publicMapStats(request, env)
     }
@@ -104,7 +107,12 @@ export default {
       const callbackId = callback?.id
 
       if (callbackData) {
-        if (await handleEventCallback(callbackData, env, sendMessage, answerCallback, callbackChatId, callbackId)) return new Response("ok")
+        if (partyCredentials(env)) {
+          if (callbackData.startsWith("ew:")) {
+            await answerCallback(callbackId,"Ruff Party controls have moved to the Ruff Party bot.")
+            return new Response("ok")
+          }
+        } else if (await handleEventCallback(callbackData, env, sendMessage, answerCallback, callbackChatId, callbackId)) return new Response("ok")
         if(v2 && callbackData.startsWith("sc:")) {
           await scheduling.handle(callbackChatId,callbackMessageId,callbackId,callbackData)
           return new Response("ok")
@@ -397,7 +405,12 @@ export default {
         return new Response("ok")
       }
 
-      if (await handleEventCommand(message, env, sendMessage, chatId)) return new Response("ok")
+      if (partyCredentials(env)) {
+        if (/^\/event(?:_\w+)?(?:\s|$|@)/.test(message)) {
+          await sendMessage(chatId,"Ruff Party controls have moved to the separate Ruff Party bot. Type /event there.")
+          return new Response("ok")
+        }
+      } else if (await handleEventCommand(message, env, sendMessage, chatId)) return new Response("ok")
 
       if (
         message === "/start" ||

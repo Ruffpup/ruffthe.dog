@@ -86,6 +86,9 @@ function renderMap(pin, venue) {
 }
 function render(s) {
   latest = s;
+  const title = typeof s.title === "string" && s.title.trim() ? s.title : "Welcome";
+  $("event-title").textContent = title;
+  document.title = `${title} | Ruff the Dog`;
   if (s.attendance) attendance = s.attendance;
   showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
   $("guest-count").textContent = fmt.format(s.confirmed);
