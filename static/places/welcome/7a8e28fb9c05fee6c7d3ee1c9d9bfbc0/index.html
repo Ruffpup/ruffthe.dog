@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Welcome | Ruff the Dog</title>
+  <script defer src="/js/event-welcome.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151515; color: #f8f4ef; }
+    * { box-sizing: border-box; } body { margin: 0; }
+    main { max-width: 640px; padding: 36px 20px 56px; margin: 0 auto; }
+    header { border-bottom: 2px solid #f58b27; padding-bottom: 19px; margin-bottom: 24px; }
+    h1 { font-size: clamp(2rem, 8vw, 3rem); line-height: 1.1; margin: 0; }
+    h2 { font-size: 1.15rem; margin: 0 0 12px; }
+    .brand { color: #ffcf44; font-size: .9rem; margin: 0 0 8px; font-weight: 650; }
+    .card { background: #202020; border: 1px solid #3c3c3c; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .stats .card { margin: 0; min-width: 0; }
+    .count { display: block; color: #ffcf44; font-size: clamp(1.8rem, 7vw, 2.5rem); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .muted, small { color: #c3beb9; } .room { color: #ffcf44; font-weight: 700; }
+    .address { white-space: pre-wrap; margin: 8px 0; } #welcome-message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 22px; line-height: 1.65; }
+    iframe { display: block; width: 100%; height: 260px; border: 0; border-radius: 9px; margin-top: 14px; background: #303030; }
+    label { display: block; margin-bottom: 8px; font-weight: 600; }
+    input[type="text"], button { width: 100%; font: inherit; border-radius: 9px; min-height: 46px; padding: 12px; }
+    input[type="text"] { background: #151515; border: 1px solid #696969; color: #fff; }
+    .field { margin-bottom: 16px; } .field small { display: block; margin-top: 6px; line-height: 1.45; }
+    .opt-in { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-weight: 500; line-height: 1.45; }
+    .opt-in input { flex: 0 0 auto; width: 19px; height: 19px; margin: 2px 0 0; accent-color: #ff9e38; }
+    .opt-in:has(input:disabled) { color: #c3beb9; cursor: default; }
+    button { border: 0; background: #ff9e38; color: #17130d; font-weight: 750; cursor: pointer; margin-top: 12px; }
+    button:disabled { opacity: .6; cursor: default; }
+    a { color: #ffcf44; display: inline-block; margin-top: 12px; }
+    :focus-visible { outline: 3px solid #ffcf44; outline-offset: 3px; }
+    #rsvp-status, #load-status { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body data-event-api="/telegram/event-welcome/7a8e28fb9c05fee6c7d3ee1c9d9bfbc0">
+  <main>
+    <header><p class="brand">Ruff the Dog · 🐾</p><h1>Welcome</h1></header>
+    <p id="welcome-message" hidden></p>
+    <div class="stats" aria-label="Event statistics">
+      <div class="card"><span id="visit-count" class="count">—</span><span class="muted">Event link visits</span></div>
+      <div class="card"><span id="guest-count" class="count">—</span><span class="muted">Confirmed guests</span></div>
+    </div>
+    <p id="load-status" role="status" class="muted">Loading event details…</p>
+    <section class="card" aria-labelledby="location-heading">
+      <h2 id="location-heading">Location</h2>
+      <strong id="location-name" hidden></strong>
+      <p id="location-address" class="address" hidden></p>
+      <p id="location-room" class="room" hidden></p>
+      <p id="location-unset" class="muted">Location to be announced.</p>
+      <iframe id="location-map" title="Event location map" loading="lazy" referrerpolicy="no-referrer" hidden></iframe>
+      <a id="directions" target="_blank" rel="noopener noreferrer" hidden>Get directions</a>
+    </section>
+    <section class="card" aria-labelledby="rsvp-heading">
+      <h2 id="rsvp-heading">Confirm attendance</h2>
+      <form id="rsvp-form">
+        <div class="field">
+          <label for="guest-name">Name or unique handle</label>
+          <input type="text" id="guest-name" name="name" autocomplete="nickname" maxlength="100" required placeholder="Your name or pup name">
+        </div>
+        <div class="field">
+          <label for="guest-telegram">Telegram username <span class="muted">(optional)</span></label>
+          <input type="text" id="guest-telegram" name="telegram" maxlength="33" pattern="@?[A-Za-z0-9_]{1,32}" autocapitalize="none" spellcheck="false" placeholder="@YourUsername" aria-describedby="telegram-help">
+          <small id="telegram-help">Share your Telegram if you'd like the host to be able to contact you with event questions.</small>
+        </div>
+        <label class="opt-in"><input type="checkbox" id="guest-group" name="groupOptIn" disabled> <span>I'd like an invitation to the Telegram group to get to know other attendees.</span></label>
+        <small>Provide a Telegram username to request an invitation. Both options are voluntary. Your name, username and preference are visible only to the host; the guest count is visible to visitors.</small>
+        <button type="submit" id="rsvp-button" disabled>Count me in</button>
+      </form>
+      <p id="rsvp-status" role="status"></p>
+      <noscript>Enable JavaScript to RSVP and see event information.</noscript>
+    </section>
+  </main>
+</body>
+</html>

@@ -8,6 +8,8 @@ import { createTelegram } from "./telegram.js"
 import { createStorage } from "./storage.js"
 import { createStats } from "./stats.js"
 import { publicMapStats } from "./map-stats.js"
+import { EVENT_API, publicEvent, handleEventCommand, handleEventCallback } from "./event-welcome.js"
+export { EventWelcomeState } from "./event-welcome.js"
 import {
   WORKER_VERSION,
   DEPLOYED_AT
@@ -26,6 +28,7 @@ function scheduleTime(value) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === EVENT_API) return publicEvent(request, env)
     if (["GET", "HEAD"].includes(request.method) && new URL(request.url).pathname === "/telegram/beacon-map-stats") {
       return publicMapStats(request, env)
     }
@@ -101,6 +104,7 @@ export default {
       const callbackId = callback?.id
 
       if (callbackData) {
+        if (await handleEventCallback(callbackData, env, sendMessage, answerCallback, callbackChatId, callbackId)) return new Response("ok")
         if(v2 && callbackData.startsWith("sc:")) {
           await scheduling.handle(callbackChatId,callbackMessageId,callbackId,callbackData)
           return new Response("ok")
@@ -393,6 +397,8 @@ export default {
         return new Response("ok")
       }
 
+      if (await handleEventCommand(message, env, sendMessage, chatId)) return new Response("ok")
+
       if (
         message === "/start" ||
         message === "/beacon"
@@ -551,7 +557,7 @@ export default {
           "/unfavorite - remove current destination\n" +
           "/recent - choose a previous destination\n" +
           "/last - return to previous destination\n"+
-          "/schedule - schedule a future redirect\n/cancel_schedule - cancel scheduled redirect\n/destinations - list destination codes\n/session - current session\n/history - closed sessions\n/export - CSV statistics"
+          "/schedule - schedule a future redirect\n/cancel_schedule - cancel scheduled redirect\n/destinations - list destination codes\n/session - current session\n/history - closed sessions\n/export - CSV statistics\n/event - separate event welcome page"
       )
 
       return new Response("ok")

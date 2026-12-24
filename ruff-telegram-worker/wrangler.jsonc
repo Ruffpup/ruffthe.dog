@@ -28,7 +28,14 @@
         "name": "BEACON_STATE",
         "class_name": "BeaconState",
         "script_name": "ruff-tap-worker"
+      },
+      {
+        "name": "EVENT_WELCOME",
+        "class_name": "EventWelcomeState"
       }
     ]
-  }
+  },
+  "migrations": [
+    { "tag": "event-welcome-v1", "new_sqlite_classes": ["EventWelcomeState"] }
+  ]
 }
