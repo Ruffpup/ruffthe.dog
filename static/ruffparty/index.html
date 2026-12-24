@@ -8,7 +8,7 @@
   <title>Welcome | Ruff the Dog</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=5"></script>
+  <script defer src="/js/event-welcome.js?v=6"></script>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151515; color: #f8f4ef; }
     * { box-sizing: border-box; } body { margin: 0; }
@@ -42,6 +42,10 @@
     button { border: 0; background: #ff9e38; color: #17130d; font-weight: 750; cursor: pointer; margin-top: 12px; }
     button:disabled { opacity: .6; cursor: default; }
     #directions { color: #ffcf44; display: inline-block; margin-top: 12px; }
+    #party-status { color: #ffcf44; font-weight: 700; margin: 0 0 16px; }
+    #expectations-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 0; }
+    #host-contact { color: #ffcf44; }
+    #cancel-rsvp { background: transparent; border: 1px solid #777; color: #f8f4ef; }
     :focus-visible { outline: 3px solid #ffcf44; outline-offset: 3px; }
     #rsvp-status, #load-status { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
@@ -50,6 +54,7 @@
 <body data-event-api="/telegram/event-welcome/7a8e28fb9c05fee6c7d3ee1c9d9bfbc0">
   <main>
     <header><p class="brand">Ruff the Dog · 🐾</p><h1>Welcome</h1></header>
+    <p id="party-status" role="status" hidden></p>
     <p id="welcome-message" hidden></p>
     <div class="card attendance-card" aria-label="Event attendance">
       <span>Confirmed attendees</span><span id="guest-count" class="count">—</span>
@@ -69,13 +74,19 @@
       <strong id="location-name" hidden></strong>
       <p id="location-address" class="address" hidden></p>
       <p id="location-room" class="room" hidden></p>
+      <p id="room-pending" class="muted" hidden>Room number will be announced here.</p>
       <p id="location-unset" class="muted">Location to be announced.</p>
       <div id="location-map" aria-label="Event location map" hidden></div>
       <p id="map-status" role="status" class="muted" hidden></p>
       <a id="directions" target="_blank" rel="noopener noreferrer" hidden>Get directions</a>
     </section>
+    <section id="expectations" class="card" aria-labelledby="expectations-heading" hidden>
+      <h2 id="expectations-heading">Party expectations</h2>
+      <p id="expectations-text"></p>
+    </section>
     <section class="card" aria-labelledby="rsvp-heading">
       <h2 id="rsvp-heading">Confirm attendance</h2>
+      <p id="rsvp-availability" class="muted" hidden></p>
       <form id="rsvp-form">
         <div class="field">
           <label for="guest-name">Name or unique handle</label>
@@ -91,7 +102,14 @@
         <button type="submit" id="rsvp-button" disabled>Count me in</button>
       </form>
       <p id="rsvp-status" role="status"></p>
+      <p id="attendance-status" role="status" hidden></p>
+      <button type="button" id="cancel-rsvp" hidden>Cancel my RSVP</button>
+      <p id="receipt-help" class="muted" hidden>Use this same browser to check or cancel your RSVP. If you lose access, contact the host.</p>
       <noscript>Enable JavaScript to RSVP and see event information.</noscript>
+    </section>
+    <section id="contact-section" class="card" hidden>
+      <h2>Questions?</h2>
+      <a id="host-contact" target="_blank" rel="noopener noreferrer">Contact the host on Telegram</a>
     </section>
   </main>
 </body>

@@ -3,6 +3,23 @@ const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat();
 let visitId;
 try { visitId = sessionStorage.getItem(api); if (!visitId) { visitId = crypto.randomUUID(); sessionStorage.setItem(api, visitId); } } catch { visitId = crypto.randomUUID(); }
+const receiptKey = `${api}:rsvp`;
+let receipt, attendance = "none", latest, busy = false, refreshing = false;
+try { receipt = localStorage.getItem(receiptKey) || null; } catch { receipt = null; }
+function ensureReceipt() { if (!receipt) { receipt = crypto.randomUUID(); try { localStorage.setItem(receiptKey,receipt); } catch {} } return receipt; }
+function renderAttendance() {
+  if (!latest) return;
+  const registered = attendance === "confirmed" || attendance === "waitlisted";
+  const closed = latest.rsvpOpen === false;
+  $("rsvp-form").hidden = registered || closed;
+  $("rsvp-button").disabled = busy || refreshing || closed;
+  $("rsvp-button").textContent = latest.atCapacity ? "Join the waitlist" : "Count me in";
+  showText("rsvp-availability", closed ? "RSVPs are closed." : latest.atCapacity && !registered ? "The party is at capacity. You can join the waitlist and check back for an opening." : "");
+  showText("attendance-status", attendance === "confirmed" ? "You're confirmed! See you there." : attendance === "waitlisted" ? "You're on the waitlist. Check back here for updates; if a space opens, you'll be confirmed automatically." : attendance === "host" ? "Ruff is already included as host." : "");
+  $("cancel-rsvp").hidden = !registered;
+  $("cancel-rsvp").disabled = busy || refreshing;
+  $("receipt-help").hidden = !registered;
+}
 async function request(data) {
   const response = await fetch(api, { cache: "no-store", ...(data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
@@ -68,12 +85,21 @@ function renderMap(pin, venue) {
   }
 }
 function render(s) {
+  latest = s;
+  if (s.attendance) attendance = s.attendance;
+  showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
   $("guest-count").textContent = fmt.format(s.confirmed);
   showText("welcome-message", s.message);
   renderSchedule(s.schedule,s.eventDate);
   showText("location-name", s.location);
   showText("location-address", s.address);
   showText("location-room", s.room ? `Room: ${s.room}` : "");
+  $("room-pending").hidden = Boolean(s.room || !(s.location || s.address) || s.partyStatus === "ended");
+  showText("expectations-text",s.expectations);
+  $("expectations").hidden = !s.expectations;
+  const contact = typeof s.contact === "string" && /^@[a-z0-9_]{1,32}$/i.test(s.contact);
+  $("contact-section").hidden = !contact;
+  if (contact) $("host-contact").href = `https://t.me/${s.contact.slice(1)}`;
   $("location-unset").hidden = Boolean(s.location || s.address || s.room || s.pin);
   const directions = $("directions");
   renderMap(s.pin, s.location);
@@ -81,14 +107,19 @@ function render(s) {
   directions.hidden = !destination;
   if (destination) directions.href = `https://www.google.com/maps/dir/?${new URLSearchParams({ api: "1", destination })}`;
   $("load-status").hidden = true;
+  renderAttendance();
 }
 let recorded = false;
 async function refresh() {
+  if (busy || refreshing) return;
+  refreshing = true;
+  renderAttendance();
   try {
-    render(await request(recorded ? undefined : { action: "visit", id: visitId }));
-    recorded = true;
-    $("rsvp-button").disabled = false;
+    if (!recorded) { render(await request({ action: "visit", id: visitId })); recorded = true; }
+    if (receipt) render(await request({action:"attendance_status",receipt}));
+    else render(await request());
   } catch { $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
+  finally {refreshing=false;renderAttendance();}
 }
 const telegramInput = $("guest-telegram"), groupInput = $("guest-group");
 function syncGroupOptIn() {
@@ -99,16 +130,23 @@ telegramInput.addEventListener("input", syncGroupOptIn);
 syncGroupOptIn();
 $("rsvp-form").addEventListener("submit", async event => {
   event.preventDefault();
+  if (busy || refreshing) return;
   const name = $("guest-name").value.trim();
-  const button = $("rsvp-button");
-  button.disabled = true;
+  busy = true; renderAttendance();
   try {
-    render(await request({ action: "rsvp", name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked }));
-    $("rsvp-status").textContent = "You're confirmed! See you there.";
+    render(await request({ action: "rsvp", receipt:ensureReceipt(), name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked }));
+    $("rsvp-status").textContent = "";
     $("rsvp-form").reset();
     syncGroupOptIn();
   } catch (error) { $("rsvp-status").textContent = error.message || "Unable to confirm. Try again."; }
-  finally { button.disabled = false; }
+  finally { busy = false; renderAttendance(); }
+});
+$("cancel-rsvp").addEventListener("click", async () => {
+  if (!receipt || !window.confirm("Cancel your RSVP? Your spot may be offered to another guest.")) return;
+  busy = true; renderAttendance();
+  try { render(await request({action:"attendance_cancel",receipt})); $("rsvp-status").textContent = "Your RSVP has been canceled."; }
+  catch(error) { $("rsvp-status").textContent = error.message || "Unable to cancel. Try again."; }
+  finally {busy = false; renderAttendance();}
 });
 refresh();
 setInterval(refresh, 30000);

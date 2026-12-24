@@ -23,9 +23,9 @@ The public file contains aggregate city, venue, and event counts for all time an
 
 ## Unlisted event welcome page
 
-The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read the event details, including the room number. Share it only with intended guests.
+The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read the event details, including the room number once released. Previously published rooms remain visible; newly saved or changed room numbers are hidden until released from Telegram. Share it only with intended guests.
 
-The page starts with blank welcome text and no location. Its visit counter is independent of Ruff Beacon: one visit per browser tab session, with a persistent server-side deduplication ID. Refreshing the tab does not add a visit. This is a count of visits, not unique people, and link previews that do not run JavaScript are not counted. Visit counts are owner-only in Telegram (`/event_status`) and excluded from every public API response; the webpage displays confirmed attendance only. RSVP names are stored only in the separate EventWelcomeState Durable Object; duplicate normalized names count once, and the owner may remove entries. Guest confirmations are self-reported, not identity-verified.
+The page starts with blank welcome text and no location. Its visit counter is independent of Ruff Beacon: one visit per browser tab session, with a persistent server-side deduplication ID. Refreshing the tab does not add a visit. This is a count of visits, not unique people, and link previews that do not run JavaScript are not counted. Visit counts are owner-only in Telegram (`/event_status`) and excluded from every public API response; the webpage displays confirmed attendance only. RSVP names are stored only in the separate EventWelcomeState Durable Object; duplicate normalized names or Telegram usernames receive a duplicate RSVP message, and the owner may remove entries. Guest confirmations are self-reported, not identity-verified.
 
 Deploy only the Telegram Worker (it owns the new event database), then publish the Hugo site. No tap Worker deployment or Beacon destination changes are required.
 
@@ -50,12 +50,19 @@ In your existing private Telegram bot chat, use:
 | `/event_pin 33.76 -84.39` | Manually set/correct map coordinates (example only) |
 | `/event_clear_location` | Prompt to clear hotel, address, map and room |
 | `/event_message Welcome text` | Update body copy (`-` clears it) |
-| `/event_guests` | Manage guests privately with paginated removal buttons and a clear-all button |
+| `/event_guests` | Manage confirmed guests and the waitlist; check in, undo check-in, remove, or clear all |
 | `/event_group` | View only guests who opted in to an attendee Telegram group invitation (manual invitations) |
 | `/event_add Pup Name` | Manually confirm a guest |
-| `/event_remove 2` | Prompt to remove the guest with ID 2 |
-| `/event_clear_guests` | Prompt to clear all confirmed guests and their optional contact details |
+| `/event_remove 2` | Prompt to remove the guest currently displayed as number 2 |
+| `/event_clear_guests` | Prompt to clear all confirmed and waitlisted guests and their optional contact details |
 | `/event_clear_visits` | Prompt to reset the visit count and clear visit receipts |
+| `/event_party` | Set party status and open or close RSVPs |
+| `/event_capacity` | Set maximum confirmed attendees including Ruff, or no limit |
+| `/event_room_visibility` | Release or hide the room number |
+| `/event_contact` | Publish or hide an optional Telegram contact |
+| `/event_expectations` | Edit a separate multi-message expectations section |
+| `/event_archive` | Confirm archive of aggregate stats and reset the page |
+| `/event_archives` | View latest 20 archived event summaries privately |
 
 Only the public hotel address is sent to OpenStreetMap's Nominatim geocoder upon a location update; do not include private addresses or room numbers in the address field. Verify the resulting map pin or correct it manually. The page reloads live state every 30 seconds, without requiring a new site publish for updates.
 
@@ -68,5 +75,7 @@ The welcome-text editor accepts up to 16,000 characters across multiple Telegram
 RSVPs may include an optional Telegram username for event questions. The group-invitation checkbox is separate, unchecked by default, and requires a username. Neither field is required to confirm attendance. Contact details and group preferences are never returned by the public API; the host can view them through the owner-only Telegram commands above. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; the host can remove a record if the guest requests a new RSVP.
 
 The confirmed attendee count always includes Ruff as host. The host appears on the private roster without a remove button and is not double-counted if the RSVP uses Ruff or the host's Telegram handle. Remove and reset buttons require a separate confirmation that expires after five minutes. Clear all guests removes guest names, contact details, and group preferences, but preserves Ruff's automatic host count (one) and the visit count. Clear all visits removes the event's visit receipts and resets its counter to zero, but preserves the guest list. A page that is already open continues to poll without adding a visit; loading or refreshing the page after resetting can record a new visit. Both actions preserve the welcome text, date, time, location, room, map and all Ruff Beacon data.
+
+Guest list numbers are recalculated after removals and waitlist promotions, while internal IDs remain unique and monotonic so an old button cannot remove a different guest. The capacity includes Ruff. New signups wait when full; an opening automatically promotes the earliest waiting guest unless the party is manually marked full or ended. Closing RSVPs blocks new entries, but existing guests can cancel using the secret receipt stored in their browser. Older or manually entered RSVPs without a receipt require the host to cancel. Guests can check their own RSVP status in the same browser; waitlist promotion is shown on the page, not automatically sent through Telegram. The host can check guests in privately; check-ins are not shown on the public page. Ending the party closes RSVPs and hides the room. Archiving saves only aggregate stats, venue, date and schedule privately, removes guest records and resets the page with RSVPs closed. The host count remains one.
 
 The event map uses the same orange-and-yellow paw marker and Leaflet map library as Ruff Beacon. It displays the configured event pin only, not Beacon locations or counts.
