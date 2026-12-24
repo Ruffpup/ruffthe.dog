@@ -16,7 +16,23 @@ describe("independent event welcome", () => {
     const { env } = harness(), id = crypto.randomUUID()
     await Promise.all([worker.fetch(request({ action: "visit", id }), env), worker.fetch(request({ action: "visit", id }), env)])
     await worker.fetch(request({ action: "visit", id: crypto.randomUUID() }), env)
-    expect(await (await worker.fetch(request(), env)).json()).toMatchObject({ visits: 2, confirmed: 1, message: "", address: "" })
+    const publicDetails = await (await worker.fetch(request(), env)).json()
+    expect(publicDetails).toMatchObject({ confirmed: 1, message: "", address: "" })
+    expect(publicDetails).not.toHaveProperty("visits")
+    expect((await eventCall(env,"status")).visits).toBe(2)
+  })
+  it("tracks visits privately and never returns them from public GET, visit or RSVP responses", async () => {
+    const {env} = harness(), send = vi.fn(async()=>{})
+    for (const body of [undefined, {action:"visit",id:crypto.randomUUID()}, {action:"rsvp",name:"Guest"}]) {
+      const response = await worker.fetch(request(body),env)
+      expect(response.status).toBe(200)
+      const result = await response.json()
+      expect(result).not.toHaveProperty("visits")
+      expect(result).not.toHaveProperty("guests")
+    }
+    await handleEventCommand("/event_status",env,send,42)
+    expect(send.mock.calls.at(-1)[1]).toContain("Link visits: 1")
+    expect((await eventCall(env,"status")).confirmed).toBe(2)
   })
   it("deduplicates guest names and keeps the roster private", async () => {
     const { env } = harness()

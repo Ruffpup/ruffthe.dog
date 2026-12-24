@@ -1,19 +1,51 @@
 const EVENT_ID = "7a8e28fb9c05fee6c7d3ee1c9d9bfbc0"
 export const EVENT_URL = "https://ruffthe.dog/ruffparty/"
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
-const empty = () => ({ visits: 0, guests: [], nextGuest: 1, location: "", address: "", room: "", message: "", pin: null })
+const empty = () => ({ visits: 0, guests: [], nextGuest: 1, location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "" })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
 const isHost = guest => guestKey(guest.name).replace(/^@/, "") === "ruff" || guestKey(guest.name).replace(/^@/, "") === "ruffninja82" || guest.telegram?.toLowerCase() === "@ruffninja82"
 const attendingGuests = s => s.guests.filter(g => !isHost(g))
-const publicState = s => ({ visits: s.visits, confirmed: attendingGuests(s).length + 1, location: s.location, address: s.address, room: s.room, message: s.message, pin: s.pin, schedule: s.schedule ?? null, eventDate: s.eventDate ?? null })
+const confirmedGuests = s => attendingGuests(s).filter(g => !g.waiting)
+const waitlistedGuests = s => attendingGuests(s).filter(g => g.waiting)
+const numberedRoster = s => [...confirmedGuests(s), ...waitlistedGuests(s)]
+const partyStatuses = {preparing:"Preparing",open:"Open for arrivals",full:"At capacity",ended:"Party ended"}
+const confirmedCount = s => confirmedGuests(s).length + 1
+const atCapacity = s => s.capacity !== null && confirmedCount(s) >= s.capacity
+const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
+const receiptGuest = (s, receipt) => validReceipt(receipt) ? attendingGuests(s).find(g => g.receipt === receipt.toLowerCase()) : null
+function promoteWaiting(s) {
+  if (s.partyStatus === "ended") return
+  for (const g of waitlistedGuests(s)) {
+    if (atCapacity(s)) break
+    g.waiting = false; g.confirmedAt = new Date().toISOString()
+  }
+}
+function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null) {
+  if (isHost({name,telegram})) return { attendance: "host" }
+  const previous = attendingGuests(s).find(g => guestKey(g.name) === guestKey(name))
+  if (previous) return receipt && previous.receipt !== receipt ? { error: "Unable to register with that name. Use a unique handle or contact the host." } : { attendance: previous.waiting ? "waitlisted" : "confirmed" }
+  if (s.guests.length >= 500) return { error: "The guest list is full. Contact the host." }
+  const waiting = atCapacity(s)
+  s.guests.push({ id:s.nextGuest++, name, telegram, groupOptIn, ...(receipt ? {receipt} : {}), waiting, checkedIn:false, confirmedAt: waiting ? null : new Date().toISOString() })
+  return {attendance: waiting ? "waitlisted" : "confirmed"}
+}
+const publicState = s => ({ visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
+// Public web responses expose event information and aggregate attendance only.
+// Keep the visit total and any future owner-only metrics behind Telegram authorization.
+function visitorState(s) {
+  if (s.error) return { error: s.error }
+  const { confirmed, location, address, room, roomReleased, message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity, contact, expectations, attendance } = s
+  return { confirmed, location, address, room:roomReleased ? room : "", roomReleased:Boolean(roomReleased && room), message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity, contact, expectations, ...(attendance ? {attendance} : {}) }
+}
 const DRAFT_TTL = 15 * 60 * 1000
 const ADMIN_TTL = 5 * 60 * 1000
 const GUEST_PAGE_SIZE = 8
 const fields = ["location", "address", "room", "review"]
 const maxFieldLength = { location: 200, address: 350, room: 100 }
-const fieldKinds = ["room", "message", "pin", "add", "times", "date"]
+const fieldKinds = ["room", "message", "pin", "add", "times", "date", "capacity", "contact", "expectations"]
+const longField = kind => kind === "message" || kind === "expectations"
 const WELCOME_LIMIT = 16000
 const validMonth = value => typeof value === "string" && /^(?:19\d\d|20\d\d|21\d\d)-(?:0[1-9]|1[0-2])$/.test(value)
 function validEventDate(value) {
@@ -39,9 +71,40 @@ export class EventWelcomeState {
   operate(op, data = {}) {
     return this.storage.transactionSync(() => {
       const kv = this.storage.kv
-      const s = kv.get("event") ?? empty()
+      const s = {...empty(), ...(kv.get("event") ?? {})}
       if (op === "status") return publicState(s)
       if (op === "owner") return s
+      if (op === "attendance_status") {
+        const g = receiptGuest(s,data.receipt)
+        return {...publicState(s), attendance:g ? (g.waiting ? "waitlisted" : "confirmed") : "none"}
+      }
+      if (op === "attendance_cancel") {
+        const g = receiptGuest(s,data.receipt)
+        if (!g) return {...publicState(s),attendance:"none"}
+        s.guests = s.guests.filter(x=>x.id !== g.id); promoteWaiting(s); kv.put("event",s)
+        return {...publicState(s),attendance:"none"}
+      }
+      if (op === "party_status") {
+        if (!Object.hasOwn(partyStatuses,data.value)) return {error:"Unknown party status."}
+        s.partyStatus = data.value
+        if (data.value === "ended") { s.rsvpOpen = false; s.roomReleased = false }
+        if (data.value !== "ended") promoteWaiting(s)
+        kv.put("event",s); return publicState(s)
+      }
+      if (op === "rsvp_open") {
+        if (typeof data.value !== "boolean" || (data.value && s.partyStatus === "ended")) return {error:"Change the party status before reopening RSVPs."}
+        s.rsvpOpen = data.value; kv.put("event",s); return publicState(s)
+      }
+      if (op === "room_release") {
+        if (typeof data.value !== "boolean" || (data.value && (!s.room || s.partyStatus === "ended"))) return {error:"Set a room number and make sure the party is not ended first."}
+        s.roomReleased = data.value; kv.put("event",s); return publicState(s)
+      }
+      if (op === "check_in") {
+        const g = confirmedGuests(s).find(g=>g.id === data.id)
+        if (!g || typeof data.value !== "boolean") return {error:"Confirmed guest not found."}
+        g.checkedIn = data.value; kv.put("event",s); return publicState(s)
+      }
+      if (op === "archives") return [...kv.list({prefix:"archive:",reverse:true,limit:20})].map(([,record])=>record)
       if (op.startsWith("field_")) {
         let draft = kv.get("fieldDraft")
         if (draft && draft.expires <= Date.now()) { draft = null; kv.put("fieldDraft", null) }
@@ -49,7 +112,7 @@ export class EventWelcomeState {
           if (!fieldKinds.includes(data.kind)) return { error: "Unknown event edit." }
           draft = { kind: data.kind, phase: data.kind === "times" ? "start" : "input", token: crypto.randomUUID(), expires: Date.now() + DRAFT_TTL }
           if (data.kind === "date") draft.month = s.eventDate?.slice(0,7) || new Date().toISOString().slice(0,7)
-          if (data.kind === "message") draft.parts = []
+          if (longField(data.kind)) draft.parts = []
           kv.put("locationDraft", null); kv.put("fieldDraft", draft); return draft
         }
         if (!draft) return null
@@ -62,11 +125,11 @@ export class EventWelcomeState {
           draft.month = data.month; draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
         }
         if (op === "field_resume_message") {
-          if (draft.kind !== "message" || draft.phase !== "review") return { error: "That welcome text edit has changed." }
+          if (!longField(draft.kind) || draft.phase !== "review") return { error: "That text edit has changed." }
           draft.phase = "input"; draft.token = crypto.randomUUID(); draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
         }
         if (op === "field_review_message" || op === "field_clear_message" || op === "field_undo_message") {
-          if (draft.kind !== "message" || draft.phase !== "input") return { error: "That welcome text edit has changed." }
+          if (!longField(draft.kind) || draft.phase !== "input") return { error: "That text edit has changed." }
           if (op === "field_undo_message") draft.parts.pop()
           else if (op === "field_clear_message") { draft.parts = []; draft.value = ""; draft.phase = "review" }
           else {
@@ -91,13 +154,23 @@ export class EventWelcomeState {
           } else if (draft.kind === "date") {
             if (raw !== "-" && !validEventDate(raw)) return { ...draft,error:"Enter a valid date in YYYY-MM-DD format, or choose a date button." }
             draft.value = raw === "-" ? null : raw; draft.phase = "review"
-          } else if (draft.kind === "message") {
+          } else if (longField(draft.kind)) {
             const part = text(raw, WELCOME_LIMIT)
             if (part === "-") { draft.parts = []; draft.value = ""; draft.phase = "review" }
             else {
               if (!part || [...draft.parts,part].join("\n\n").length > WELCOME_LIMIT) return { ...draft,error:`Welcome text cannot exceed ${WELCOME_LIMIT.toLocaleString("en-US")} characters.` }
               draft.parts.push(part)
             }
+          } else if (draft.kind === "capacity") {
+            const value = String(raw??"").trim()
+            if (value === "-") draft.value = null
+            else if (!/^\d+$/.test(value) || Number(value)<confirmedCount(s) || Number(value)>501) return {...draft,error:`Enter a maximum of ${confirmedCount(s)}–501 attendees (including Ruff), or - for no limit.`}
+            else draft.value = Number(value)
+            draft.phase = "review"
+          } else if (draft.kind === "contact") {
+            const value = String(raw??"").trim()
+            if (value !== "-" && !/^@?[a-z0-9_]{1,32}$/i.test(value)) return {...draft,error:"Enter a Telegram username (e.g. @YourUsername) or - to hide it."}
+            draft.value = value === "-" ? "" : `@${value.replace(/^@/,"")}`; draft.phase = "review"
           } else {
             if (draft.kind === "pin") {
               const parts = String(raw ?? "").trim().split(/[\s,]+/)
@@ -114,26 +187,27 @@ export class EventWelcomeState {
         }
         if (op === "field_save") {
           if (draft.phase !== "review" || data.token !== draft.token) return { error: "Review the edit before saving." }
+          let attendance
           if (draft.kind === "add") {
-            if (!isHost({name:draft.value}) && !s.guests.some(g => guestKey(g.name) === guestKey(draft.value))) {
-              if (s.guests.length >= 500) return { error: "The guest list is full." }
-              s.guests.push({ id: s.nextGuest++, name: draft.value, telegram: "", groupOptIn: false, confirmedAt: new Date().toISOString() })
-            }
+            const result = addGuest(s,draft.value); if(result.error) return result; attendance = result.attendance
+          } else if (draft.kind === "capacity") {
+            if (draft.value !== null && draft.value < confirmedCount(s)) return {error:"The guest count has changed. Choose a larger limit."}
+            s.capacity = draft.value; promoteWaiting(s)
           } else if (draft.kind === "times") s.schedule = draft.value
           else if (draft.kind === "date") s.eventDate = draft.value
-          else s[draft.kind] = draft.value
+          else { if (draft.kind === "room" && s.room !== draft.value) s.roomReleased = false; s[draft.kind] = draft.value }
           kv.put("event", s); kv.put("fieldDraft", null)
-          return { saved: draft.kind, ...publicState(s) }
+          return { saved: draft.kind, attendance, ...publicState(s) }
         }
         return { error: "Unknown edit operation." }
       }
       if (op === "admin_prompt") {
-        if (!["remove", "clear_guests", "clear_visits", "clear_location", "clear_times"].includes(data.kind)) return { error: "Unknown event action." }
+        if (!["remove", "clear_guests", "clear_visits", "clear_location", "clear_times", "archive"].includes(data.kind)) return { error: "Unknown event action." }
         const guest = data.kind === "remove" ? attendingGuests(s).find(g => g.id === data.id) : null
         if (data.kind === "remove" && !guest) return { error: "Guest not found." }
         const action = { kind: data.kind, id: guest?.id, token: crypto.randomUUID(), expires: Date.now() + ADMIN_TTL, guestCount: attendingGuests(s).length, nextGuest: s.nextGuest, visits: s.visits, locationSnapshot: JSON.stringify([s.location,s.address,s.room,s.pin]), scheduleSnapshot: JSON.stringify(s.schedule ?? null) }
         kv.put("adminAction", action)
-        return { ...action, name: guest?.name }
+        return { ...action, name: guest?.name, number: guest ? numberedRoster(s).findIndex(g=>g.id===guest.id)+1 : null }
       }
       if (op === "admin_confirm" || op === "admin_cancel") {
         const action = kv.get("adminAction")
@@ -144,6 +218,7 @@ export class EventWelcomeState {
           const guest = attendingGuests(s).find(g => g.id === action.id)
           if (!guest) return { error: "That guest has already been removed." }
           s.guests = s.guests.filter(g => g.id !== action.id)
+          promoteWaiting(s)
         } else if (action.kind === "clear_guests") {
           if (s.nextGuest !== action.nextGuest || attendingGuests(s).length !== action.guestCount) return { error: "The guest list has changed. Review it and request a new confirmation." }
           s.guests = []
@@ -154,10 +229,16 @@ export class EventWelcomeState {
           s.visits = 0
         } else if (action.kind === "clear_location") {
           if (action.locationSnapshot !== JSON.stringify([s.location,s.address,s.room,s.pin])) return { error: "Location details changed. Request a new confirmation." }
-          Object.assign(s, {location:"",address:"",room:"",pin:null}); kv.put("locationDraft", null); kv.put("fieldDraft", null)
+          Object.assign(s, {location:"",address:"",room:"",pin:null,roomReleased:false}); kv.put("locationDraft", null); kv.put("fieldDraft", null)
         } else if (action.kind === "clear_times") {
           if (action.scheduleSnapshot !== JSON.stringify(s.schedule ?? null)) return { error: "Event times changed. Request a new confirmation." }
           s.schedule = null; kv.put("fieldDraft", null)
+        } else if (action.kind === "archive") {
+          const stats = publicState(s), archivedAt = new Date().toISOString()
+          kv.put(`archive:${archivedAt}:${crypto.randomUUID()}`, {archivedAt,eventDate:s.eventDate,location:s.location,schedule:s.schedule,visits:s.visits,confirmed:stats.confirmed,waitlisted:stats.waitlisted,checkedIn:stats.checkedIn})
+          for (const [key] of [...kv.list({prefix:"visit:"})]) kv.delete(key)
+          kv.put("locationDraft",null); kv.put("fieldDraft",null)
+          Object.assign(s,empty(),{nextGuest:s.nextGuest,rsvpOpen:false})
         } else return { error: "Unknown event action." }
         kv.put("event", s)
         return { completed: action.kind, ...publicState(s) }
@@ -191,6 +272,7 @@ export class EventWelcomeState {
         }
         if (op === "draft_publish") {
           if (draft.step !== "review" || data.token !== draft.token) return { error: "That setup is not ready to publish." }
+          if (["room","location","address"].some(k=>s[k]!==draft.values[k])) s.roomReleased = false
           Object.assign(s, draft.values, { pin: validPin(data.pin) ? data.pin : null })
           kv.put("event", s); kv.put("locationDraft", null)
           return { published: true, ...publicState(s) }
@@ -202,6 +284,11 @@ export class EventWelcomeState {
         const key = `visit:${data.id.toLowerCase()}`
         if (!kv.get(key)) { kv.put(key, true); s.visits++ }
       } else if (op === "rsvp") {
+        if (data.receipt !== undefined && !validReceipt(data.receipt)) return {error:"Invalid RSVP receipt."}
+        const receipt = data.receipt?.toLowerCase() ?? null
+        const existing = receiptGuest(s,receipt)
+        if (existing) return {...publicState(s),attendance:existing.waiting ? "waitlisted" : "confirmed"}
+        if (data.public && (!s.rsvpOpen || s.partyStatus === "ended")) return {error:"RSVPs are closed."}
         const name = text(data.name, 100)
         if (!name || /[\r\n\t]/.test(name)) return { error: "Enter your name or unique pup/Telegram handle." }
         const username = text(data.telegram ?? "", 33)
@@ -210,18 +297,19 @@ export class EventWelcomeState {
         const telegram = username ? `@${username.replace(/^@/, "")}` : ""
         const groupOptIn = data.groupOptIn === true
         if (groupOptIn && !telegram) return { error: "Provide a Telegram username to request a group invitation." }
-        if (!isHost({name,telegram}) && !s.guests.some(g => guestKey(g.name) === guestKey(name))) {
-          if (s.guests.length >= 500) return { error: "The guest list is full. Contact the host." }
-          s.guests.push({ id: s.nextGuest++, name, telegram, groupOptIn, confirmedAt: new Date().toISOString() })
-        }
+        const result = addGuest(s,name,telegram,groupOptIn,receipt)
+        if (result.error) return result
+        kv.put("event",s); return {...publicState(s),...result}
       } else if (op === "location") {
         const location = text(data.location, 200), address = text(data.address, 350), room = text(data.room, 100)
         if (location === null || address === null || room === null) return { error: "Invalid location details." }
+        if (s.location!==location || s.address!==address || s.room!==room) s.roomReleased=false
         Object.assign(s, { location, address, room, pin: validPin(data.pin) ? data.pin : null })
         kv.put("locationDraft", null); kv.put("fieldDraft", null)
       } else if (op === "room" || op === "message") {
         const value = text(data.value, op === "room" ? 100 : WELCOME_LIMIT)
         if (value === null) return { error: "Invalid text or too long." }
+        if (op === "room" && s.room!==value) s.roomReleased=false
         s[op] = value
         kv.put("fieldDraft", null)
         if (op === "room") kv.put("locationDraft", null)
@@ -232,6 +320,7 @@ export class EventWelcomeState {
       } else if (op === "remove") {
         if (!s.guests.some(g => g.id === data.id)) return { error: "Guest not found." }
         s.guests = s.guests.filter(g => g.id !== data.id)
+        promoteWaiting(s)
       } else return { error: "Unknown operation." }
       kv.put("event", s)
       return publicState(s)
@@ -254,7 +343,7 @@ const headers = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollo
 const json = (data, status = 200) => Response.json(data, { status, headers })
 export async function publicEvent(request, env) {
   try {
-    if (request.method === "GET") return json(await eventCall(env, "status"))
+    if (request.method === "GET") return json(visitorState(await eventCall(env, "status")))
     if (request.method !== "POST") return json({ error: "Method not allowed." }, 405)
     if (request.headers.get("Origin") !== "https://ruffthe.dog" || !request.headers.get("Content-Type")?.startsWith("application/json")) return json({ error: "Forbidden." }, 403)
     const reader = request.body?.getReader()
@@ -270,9 +359,10 @@ export async function publicEvent(request, env) {
     }
     let data
     try { data = JSON.parse(body + decoder.decode()) } catch { return json({ error: "Invalid request." }, 400) }
-    if (!data || !["visit", "rsvp"].includes(data.action)) return json({ error: "Invalid action." }, 400)
-    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn })
-    return json(result, result.error ? 400 : 200)
+    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
+    if (data.action.startsWith("attendance_") && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
+    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, receipt:data.receipt, public:true })
+    return json(visitorState(result), result.error ? 400 : 200)
   } catch { return json({ error: "Event service unavailable. Try again shortly." }, 503) }
 }
 

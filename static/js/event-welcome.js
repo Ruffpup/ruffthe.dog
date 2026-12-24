@@ -68,7 +68,6 @@ function renderMap(pin, venue) {
   }
 }
 function render(s) {
-  $("visit-count").textContent = fmt.format(s.visits);
   $("guest-count").textContent = fmt.format(s.confirmed);
   showText("welcome-message", s.message);
   renderSchedule(s.schedule,s.eventDate);

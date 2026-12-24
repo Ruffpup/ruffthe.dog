@@ -8,7 +8,7 @@
   <title>Welcome | Ruff the Dog</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=4"></script>
+  <script defer src="/js/event-welcome.js?v=5"></script>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #151515; color: #f8f4ef; }
     * { box-sizing: border-box; } body { margin: 0; }
@@ -18,8 +18,7 @@
     h2 { font-size: 1.15rem; margin: 0 0 12px; }
     .brand { color: #ffcf44; font-size: .9rem; margin: 0 0 8px; font-weight: 650; }
     .card { background: #202020; border: 1px solid #3c3c3c; border-radius: 14px; padding: 20px; margin-bottom: 16px; }
-    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-    .stats .card { margin: 0; min-width: 0; }
+    .attendance-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     .count { display: block; color: #ffcf44; font-size: clamp(1.8rem, 7vw, 2.5rem); font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1.2; }
     .muted, small { color: #c3beb9; } .room { color: #ffcf44; font-weight: 700; }
     .address { white-space: pre-wrap; margin: 8px 0; } #welcome-message { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 22px; line-height: 1.65; }
@@ -52,9 +51,8 @@
   <main>
     <header><p class="brand">Ruff the Dog · 🐾</p><h1>Welcome</h1></header>
     <p id="welcome-message" hidden></p>
-    <div class="stats" aria-label="Event statistics">
-      <div class="card"><span id="visit-count" class="count">—</span><span class="muted">Event link visits</span></div>
-      <div class="card"><span id="guest-count" class="count">—</span><span class="muted">Confirmed attendees</span></div>
+    <div class="card attendance-card" aria-label="Event attendance">
+      <span>Confirmed attendees</span><span id="guest-count" class="count">—</span>
     </div>
     <p id="load-status" role="status" class="muted">Loading event details…</p>
     <section id="event-time" class="card" aria-labelledby="time-heading" hidden>
