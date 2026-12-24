@@ -22,14 +22,20 @@
     * { box-sizing: border-box; } body { margin: 0; }
     main { max-width: 640px; padding: 36px 20px 56px; margin: 0 auto; }
     .site-header { position: sticky; top: 0; z-index: 1000; background: var(--page); }
+    .site-header { --nav: oklch(0.372 0.044 257.287); }
+    .dark .site-header { --nav: oklch(0.704 0.04 256.788); }
     .site-header-inner { max-width: 1280px; margin: auto; display: flex; align-items: center; justify-content: space-between; padding: 16px; gap: 16px; min-height: 64px; }
     .site-brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 600; line-height: 32px; white-space: nowrap; }
     .site-brand img { width: 32px; height: 32px; object-fit: contain; }
     .site-header a { text-decoration: none; color: var(--nav); }
-    .site-header a:hover, .site-header button:hover { color: #6366f1; }
+    .site-header a:hover, .site-header button:hover { color: oklch(0.585 0.233 277.117); }
     .site-nav { display: flex; align-items: center; gap: 32px; font-size: 20px; line-height: 28px; }
     .site-controls { display: flex; align-items: center; gap: 32px; }
     .site-header .header-button { background: transparent; color: var(--nav); border: 0; padding: 0; margin: 0; min-height: 32px; width: 32px; font: inherit; font-size: 26px; line-height: 1; }
+    .site-header #theme-toggle { display: flex; align-items: center; justify-content: center; width: 24px; height: 28px; min-height: 0; border-radius: 8px; font-size: 14px; font-weight: 400; }
+    #theme-toggle svg { width: 24px; height: 24px; }
+    #theme-toggle-dark-icon, .dark #theme-toggle-light-icon { display: block; }
+    #theme-toggle-light-icon, .dark #theme-toggle-dark-icon { display: none; }
     .site-header #mobile-toggle { display: none; }
     .menu-bars { display: block; width: 28px; height: 3px; background: currentColor; border-radius: 2px; margin: auto; box-shadow: 0 -8px currentColor, 0 8px currentColor; }
     #mobile-navigation { position: absolute; inset: 100% 0 auto; background: var(--page); min-height: calc(100vh - 64px); text-align: center; padding: 32px 16px; }
@@ -85,7 +91,14 @@
         <nav class="site-nav" aria-label="Main navigation">
           <a href="/">Home</a><a href="/classes/">Classes</a><a href="/blog/">Blog</a><a href="/beacon-map/">Ruff Beacon</a><a href="/about/">About</a>
         </nav>
-        <button type="button" id="theme-toggle" class="header-button" aria-label="Switch color theme"><span aria-hidden="true">&#9728;</span></button>
+        <button type="button" id="theme-toggle" class="header-button" aria-label="Switch color theme">
+          <svg id="theme-toggle-dark-icon" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+            <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path>
+          </svg>
+          <svg id="theme-toggle-light-icon" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+            <path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486a1 1 0 00-1.414-1.414l-.707.707a1 1 0 001.414 1.414l.707-.707zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" fill-rule="evenodd" clip-rule="evenodd"></path>
+          </svg>
+        </button>
         <button type="button" id="mobile-toggle" class="header-button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-navigation"><span class="menu-bars" aria-hidden="true"></span></button>
       </div>
     </div>
@@ -99,7 +112,6 @@
       const toggle = document.getElementById("mobile-toggle"), menu = document.getElementById("mobile-navigation");
       function syncTheme() {
         const dark = root.classList.contains("dark");
-        theme.firstElementChild.textContent = dark ? "\u2600" : "\u263e";
         theme.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
       }
       theme.addEventListener("click", () => {
