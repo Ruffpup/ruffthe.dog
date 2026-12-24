@@ -1,14 +1,37 @@
 const EVENT_ID = "7a8e28fb9c05fee6c7d3ee1c9d9bfbc0"
-export const EVENT_URL = `https://ruffthe.dog/places/welcome/${EVENT_ID}/`
+export const EVENT_URL = "https://ruffthe.dog/ruffparty/"
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
 const empty = () => ({ visits: 0, guests: [], nextGuest: 1, location: "", address: "", room: "", message: "", pin: null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
-const publicState = s => ({ visits: s.visits, confirmed: s.guests.length, location: s.location, address: s.address, room: s.room, message: s.message, pin: s.pin })
+const isHost = guest => guestKey(guest.name).replace(/^@/, "") === "ruff" || guestKey(guest.name).replace(/^@/, "") === "ruffninja82" || guest.telegram?.toLowerCase() === "@ruffninja82"
+const attendingGuests = s => s.guests.filter(g => !isHost(g))
+const publicState = s => ({ visits: s.visits, confirmed: attendingGuests(s).length + 1, location: s.location, address: s.address, room: s.room, message: s.message, pin: s.pin, schedule: s.schedule ?? null, eventDate: s.eventDate ?? null })
 const DRAFT_TTL = 15 * 60 * 1000
+const ADMIN_TTL = 5 * 60 * 1000
+const GUEST_PAGE_SIZE = 8
 const fields = ["location", "address", "room", "review"]
 const maxFieldLength = { location: 200, address: 350, room: 100 }
+const fieldKinds = ["room", "message", "pin", "add", "times", "date"]
+const WELCOME_LIMIT = 16000
+const validMonth = value => typeof value === "string" && /^(?:19\d\d|20\d\d|21\d\d)-(?:0[1-9]|1[0-2])$/.test(value)
+function validEventDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !validMonth(value.slice(0,7))) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value
+}
+const displayDate = value => validEventDate(value) ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(new Date(`${value}T00:00:00Z`)) : "Not set"
+const formatTime = minute => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2,"0")} ${minute < 720 ? "AM" : "PM"}`
+function parseTime(value) {
+  if (typeof value !== "string") return null
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value.trim())
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2] ?? 0), ap = m[3]?.toLowerCase()
+  if (min > 59 || (ap ? h < 1 || h > 12 : h > 23 || m[2] === undefined)) return null
+  return (ap ? h % 12 + (ap === "pm" ? 12 : 0) : h) * 60 + min
+}
+const scheduleLabel = schedule => schedule ? `${formatTime(schedule.start)} – ${schedule.end === null ? "Until we finish" : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "")} (venue local time)` : "Not set"
 
 // Separate SQLite-backed object: no reads or writes to Ruff Beacon or its KV.
 export class EventWelcomeState {
@@ -19,12 +42,132 @@ export class EventWelcomeState {
       const s = kv.get("event") ?? empty()
       if (op === "status") return publicState(s)
       if (op === "owner") return s
+      if (op.startsWith("field_")) {
+        let draft = kv.get("fieldDraft")
+        if (draft && draft.expires <= Date.now()) { draft = null; kv.put("fieldDraft", null) }
+        if (op === "field_start") {
+          if (!fieldKinds.includes(data.kind)) return { error: "Unknown event edit." }
+          draft = { kind: data.kind, phase: data.kind === "times" ? "start" : "input", token: crypto.randomUUID(), expires: Date.now() + DRAFT_TTL }
+          if (data.kind === "date") draft.month = s.eventDate?.slice(0,7) || new Date().toISOString().slice(0,7)
+          if (data.kind === "message") draft.parts = []
+          kv.put("locationDraft", null); kv.put("fieldDraft", draft); return draft
+        }
+        if (!draft) return null
+        if (data.token && draft.token !== data.token) return { error: "That edit is no longer active. Open /event again." }
+        if (data.phase && draft.phase !== data.phase) return { error: "That step is no longer active. Follow the latest prompt." }
+        if (op === "field_cancel") { kv.put("fieldDraft", null); return { canceled: true } }
+        if (op === "field_get") return draft
+        if (op === "field_month") {
+          if (draft.kind !== "date" || draft.phase !== "input" || !validMonth(data.month)) return { error: "Invalid calendar month." }
+          draft.month = data.month; draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
+        }
+        if (op === "field_resume_message") {
+          if (draft.kind !== "message" || draft.phase !== "review") return { error: "That welcome text edit has changed." }
+          draft.phase = "input"; draft.token = crypto.randomUUID(); draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
+        }
+        if (op === "field_review_message" || op === "field_clear_message" || op === "field_undo_message") {
+          if (draft.kind !== "message" || draft.phase !== "input") return { error: "That welcome text edit has changed." }
+          if (op === "field_undo_message") draft.parts.pop()
+          else if (op === "field_clear_message") { draft.parts = []; draft.value = ""; draft.phase = "review" }
+          else {
+            if (!draft.parts.length) return { ...draft,error:"Send your welcome message first, or use Clear welcome text." }
+            draft.value = draft.parts.join("\n\n"); draft.phase = "review"
+          }
+          draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
+        }
+        if (op === "field_enter") {
+          if (draft.phase === "review") return draft
+          const raw = data.value
+          let value
+          if (draft.kind === "times") {
+            const until = draft.phase === "end" && (raw === "until" || /^(until we finish|-)$/i.test(String(raw).trim()))
+            value = typeof data.minute === "number" && Number.isInteger(data.minute) && data.minute >= 0 && data.minute < 1440 ? data.minute : parseTime(raw)
+            if (value === null && !until) return { ...draft, error: "Enter a time like 8:30 PM or 20:30, or use a button." }
+            if (draft.phase === "start") { draft.start = value; draft.phase = "end" }
+            else {
+              if (value === draft.start && !until) return { ...draft, error: "End time must differ from start time, or choose Until we finish." }
+              draft.value = { start: draft.start, end: until ? null : value }; draft.phase = "review"
+            }
+          } else if (draft.kind === "date") {
+            if (raw !== "-" && !validEventDate(raw)) return { ...draft,error:"Enter a valid date in YYYY-MM-DD format, or choose a date button." }
+            draft.value = raw === "-" ? null : raw; draft.phase = "review"
+          } else if (draft.kind === "message") {
+            const part = text(raw, WELCOME_LIMIT)
+            if (part === "-") { draft.parts = []; draft.value = ""; draft.phase = "review" }
+            else {
+              if (!part || [...draft.parts,part].join("\n\n").length > WELCOME_LIMIT) return { ...draft,error:`Welcome text cannot exceed ${WELCOME_LIMIT.toLocaleString("en-US")} characters.` }
+              draft.parts.push(part)
+            }
+          } else {
+            if (draft.kind === "pin") {
+              const parts = String(raw ?? "").trim().split(/[\s,]+/)
+              value = parts.length === 2 && parts.every(Boolean) ? { lat: Number(parts[0]), lon: Number(parts[1]) } : null
+              if (!validPin(value)) return { ...draft, error: "Enter latitude and longitude, e.g. 33.76 -84.39." }
+            } else {
+              value = text(raw, 100)
+              if (value === null || (draft.kind === "add" && (!value || value === "-" || /[\r\n\t]/.test(value)))) return { ...draft, error: "Enter a valid value within the displayed limit." }
+              if (value === "-" && draft.kind !== "add") value = ""
+            }
+            draft.value = value; draft.phase = "review"
+          }
+          draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft", draft); return draft
+        }
+        if (op === "field_save") {
+          if (draft.phase !== "review" || data.token !== draft.token) return { error: "Review the edit before saving." }
+          if (draft.kind === "add") {
+            if (!isHost({name:draft.value}) && !s.guests.some(g => guestKey(g.name) === guestKey(draft.value))) {
+              if (s.guests.length >= 500) return { error: "The guest list is full." }
+              s.guests.push({ id: s.nextGuest++, name: draft.value, telegram: "", groupOptIn: false, confirmedAt: new Date().toISOString() })
+            }
+          } else if (draft.kind === "times") s.schedule = draft.value
+          else if (draft.kind === "date") s.eventDate = draft.value
+          else s[draft.kind] = draft.value
+          kv.put("event", s); kv.put("fieldDraft", null)
+          return { saved: draft.kind, ...publicState(s) }
+        }
+        return { error: "Unknown edit operation." }
+      }
+      if (op === "admin_prompt") {
+        if (!["remove", "clear_guests", "clear_visits", "clear_location", "clear_times"].includes(data.kind)) return { error: "Unknown event action." }
+        const guest = data.kind === "remove" ? attendingGuests(s).find(g => g.id === data.id) : null
+        if (data.kind === "remove" && !guest) return { error: "Guest not found." }
+        const action = { kind: data.kind, id: guest?.id, token: crypto.randomUUID(), expires: Date.now() + ADMIN_TTL, guestCount: attendingGuests(s).length, nextGuest: s.nextGuest, visits: s.visits, locationSnapshot: JSON.stringify([s.location,s.address,s.room,s.pin]), scheduleSnapshot: JSON.stringify(s.schedule ?? null) }
+        kv.put("adminAction", action)
+        return { ...action, name: guest?.name }
+      }
+      if (op === "admin_confirm" || op === "admin_cancel") {
+        const action = kv.get("adminAction")
+        if (!action || action.token !== data.token || action.expires <= Date.now()) return { error: "That confirmation has expired or was already used. Open /event again." }
+        kv.put("adminAction", null)
+        if (op === "admin_cancel") return { canceled: true }
+        if (action.kind === "remove") {
+          const guest = attendingGuests(s).find(g => g.id === action.id)
+          if (!guest) return { error: "That guest has already been removed." }
+          s.guests = s.guests.filter(g => g.id !== action.id)
+        } else if (action.kind === "clear_guests") {
+          if (s.nextGuest !== action.nextGuest || attendingGuests(s).length !== action.guestCount) return { error: "The guest list has changed. Review it and request a new confirmation." }
+          s.guests = []
+          // Keep IDs monotonic: old remove buttons must never target a future guest.
+        } else if (action.kind === "clear_visits") {
+          // Delete only event visit receipts, including any created before this update.
+          for (const [key] of [...kv.list({ prefix: "visit:" })]) kv.delete(key)
+          s.visits = 0
+        } else if (action.kind === "clear_location") {
+          if (action.locationSnapshot !== JSON.stringify([s.location,s.address,s.room,s.pin])) return { error: "Location details changed. Request a new confirmation." }
+          Object.assign(s, {location:"",address:"",room:"",pin:null}); kv.put("locationDraft", null); kv.put("fieldDraft", null)
+        } else if (action.kind === "clear_times") {
+          if (action.scheduleSnapshot !== JSON.stringify(s.schedule ?? null)) return { error: "Event times changed. Request a new confirmation." }
+          s.schedule = null; kv.put("fieldDraft", null)
+        } else return { error: "Unknown event action." }
+        kv.put("event", s)
+        return { completed: action.kind, ...publicState(s) }
+      }
       if (op.startsWith("draft_")) {
         let draft = kv.get("locationDraft")
         if (draft && draft.expires <= Date.now()) { draft = null; kv.put("locationDraft", null) }
         if (op === "draft_start") {
           draft = { token: crypto.randomUUID(), step: "location", values: { location: s.location, address: s.address, room: s.room }, expires: Date.now() + DRAFT_TTL }
-          kv.put("locationDraft", draft); return draft
+          kv.put("fieldDraft", null); kv.put("locationDraft", draft); return draft
         }
         if (!draft) return null
         if (data.token && data.token !== draft.token) return { error: "That setup has expired. Open /event_location again." }
@@ -67,7 +210,7 @@ export class EventWelcomeState {
         const telegram = username ? `@${username.replace(/^@/, "")}` : ""
         const groupOptIn = data.groupOptIn === true
         if (groupOptIn && !telegram) return { error: "Provide a Telegram username to request a group invitation." }
-        if (!s.guests.some(g => guestKey(g.name) === guestKey(name))) {
+        if (!isHost({name,telegram}) && !s.guests.some(g => guestKey(g.name) === guestKey(name))) {
           if (s.guests.length >= 500) return { error: "The guest list is full. Contact the host." }
           s.guests.push({ id: s.nextGuest++, name, telegram, groupOptIn, confirmedAt: new Date().toISOString() })
         }
@@ -75,16 +218,17 @@ export class EventWelcomeState {
         const location = text(data.location, 200), address = text(data.address, 350), room = text(data.room, 100)
         if (location === null || address === null || room === null) return { error: "Invalid location details." }
         Object.assign(s, { location, address, room, pin: validPin(data.pin) ? data.pin : null })
-        kv.put("locationDraft", null)
+        kv.put("locationDraft", null); kv.put("fieldDraft", null)
       } else if (op === "room" || op === "message") {
-        const value = text(data.value, op === "room" ? 100 : 2000)
+        const value = text(data.value, op === "room" ? 100 : WELCOME_LIMIT)
         if (value === null) return { error: "Invalid text or too long." }
         s[op] = value
+        kv.put("fieldDraft", null)
         if (op === "room") kv.put("locationDraft", null)
       } else if (op === "pin") {
         if (!validPin(data)) return { error: "Invalid map coordinates." }
         s.pin = { lat: data.lat, lon: data.lon }
-        kv.put("locationDraft", null)
+        kv.put("locationDraft", null); kv.put("fieldDraft", null)
       } else if (op === "remove") {
         if (!s.guests.some(g => g.id === data.id)) return { error: "Guest not found." }
         s.guests = s.guests.filter(g => g.id !== data.id)
@@ -175,10 +319,158 @@ async function publishDraft(env, send, chatId, token) {
   await send(chatId, `Location published. ${pin ? `Map pin: ${pin.lat}, ${pin.lon}. Please verify it on the page; /event_pin can adjust it.` : "Address saved, but no map pin was found. Use /event_pin latitude longitude."}\n${EVENT_URL}`)
 }
 
+function eventMenu() {
+  return { inline_keyboard: [
+    [{ text: "Event status", callback_data: "ew:status" }, { text: "Open welcome page", url: EVENT_URL }],
+    [{ text: "Edit event location", callback_data: "ew:start" }, { text: "Edit event date", callback_data: "ew:field:date" }],
+    [{ text: "Edit event times", callback_data: "ew:field:times" }],
+    [{ text: "Update room", callback_data: "ew:field:room" }, { text: "Adjust map pin", callback_data: "ew:field:pin" }],
+    [{ text: "Edit welcome text", callback_data: "ew:field:message" }],
+    [{ text: "Manage guests", callback_data: "ew:guests:0" }, { text: "Group invitations", callback_data: "ew:group" }],
+    [{ text: "Add a guest", callback_data: "ew:field:add" }, { text: "Clear all guests", callback_data: "ew:clear_guests" }],
+    [{ text: "Clear all visits", callback_data: "ew:clear_visits" }, { text: "Clear location", callback_data: "ew:clear_location" }],
+    [{ text: "Clear event times", callback_data: "ew:clear_times" }]
+  ] }
+}
+
+async function sendFieldDraft(send, chatId, draft) {
+  if (!draft) return false
+  if (!draft.phase) { await send(chatId, draft.error || "Edit expired. Open /event again.", eventMenu()); return true }
+  let prompt, rows = []
+  const button = (label, value) => ({text:label, callback_data:`ew:time:${draft.phase}:${value}:${draft.token}`})
+  if (draft.phase === "review") {
+    const label = {room:"Room",message:"Welcome text",pin:"Map pin",add:"Confirm guest",times:"Event times",date:"Event date"}[draft.kind]
+    const value = draft.kind === "pin" ? `${draft.value.lat}, ${draft.value.lon}` : draft.kind === "times" ? scheduleLabel(draft.value) : draft.kind === "date" ? displayDate(draft.value) : draft.value || "(clear)"
+    if (draft.kind === "message" && draft.value) {
+      // Send long plain-text previews in Telegram-sized chunks without splitting emoji surrogate pairs.
+      let chunk = "", parts = []
+      for (const char of draft.value) { if (chunk.length + char.length > 3500) { parts.push(chunk); chunk = "" } chunk += char }
+      if (chunk) parts.push(chunk)
+      for (let i = 0; i < parts.length; i++) await send(chatId, `Welcome text preview (${i+1}/${parts.length})\n\n${parts[i]}`)
+      prompt = "Save and publish the welcome text above?"
+    } else prompt = `Review ${label.toLowerCase()}:\n\n${value}\n\nSave this change?${draft.kind === "room" ? " Anyone with the event link can see the room number." : ""}`
+    rows.push([{text:"Save",callback_data:`ew:save_field:${draft.token}`}])
+    if (draft.kind === "message") rows.push([{text:"Continue editing",callback_data:`ew:resume_message:${draft.token}`}])
+  } else if (draft.kind === "times") {
+    if (draft.phase === "start") {
+      prompt = "Choose the event start time, or type a custom time like 2:30 PM or 14:30. Times are local to the venue."
+      const picks = [720,900,1020,1080,1140,1200,1260,1320,1380,0]
+      for (let i = 0; i < picks.length; i += 2) rows.push(picks.slice(i,i+2).map(t => button(formatTime(t),t)))
+    } else {
+      prompt = `Start: ${formatTime(draft.start)}. Choose an end time, type a custom time, or select Until we finish.`
+      rows.push([button("Until we finish","until")])
+      for (let i = 1; i <= 4; i += 2) rows.push([i,i+1].map(h => { const minute = (draft.start + h*60)%1440; return button(`${formatTime(minute)} (+${h}h)`,minute) }))
+    }
+  } else if (draft.kind === "date") {
+    const [year,month] = draft.month.split("-").map(Number)
+    const dt = new Date(Date.UTC(year, month-1, 1))
+    const monthName = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(dt)
+    prompt = `Choose the event date: ${monthName}. Or type YYYY-MM-DD.`
+    const days = new Date(Date.UTC(year,month,0)).getUTCDate()
+    for (let day=1; day<=days; day+=7) rows.push(Array.from({length:Math.min(7,days-day+1)},(_,i)=>({text:String(day+i),callback_data:`ew:date:${draft.month}-${String(day+i).padStart(2,"0")}:${draft.token}`})))
+    const previous = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7), next = new Date(Date.UTC(year,month,1)).toISOString().slice(0,7)
+    const nav = []
+    if (validMonth(previous)) nav.push({text:"Previous month",callback_data:`ew:month:${previous}:${draft.token}`})
+    if (validMonth(next)) nav.push({text:"Next month",callback_data:`ew:month:${next}:${draft.token}`})
+    if (nav.length) rows.push(nav)
+    rows.push([{text:"Clear event date",callback_data:`ew:date:clear:${draft.token}`}])
+  } else if (draft.kind === "message") {
+    const length = draft.parts.join("\n\n").length
+    prompt = `Welcome text: ${length.toLocaleString("en-US")} / ${WELCOME_LIMIT.toLocaleString("en-US")} characters.\n\nSend one or more messages. Paragraphs and emoji are preserved; separate messages are joined with a blank line. Tap Review when you're done.`
+    if (draft.parts.length) rows.push([{text:"Review welcome text",callback_data:`ew:review_message:${draft.token}`},{text:"Undo last part",callback_data:`ew:undo_message:${draft.token}`}])
+    rows.push([{text:"Clear welcome text",callback_data:`ew:clear_message:${draft.token}`}])
+  } else {
+    prompt = {room:"Enter the room or suite number. Type - to clear it.",pin:"Enter latitude and longitude, separated by a space or comma. Example: 33.76, -84.39",add:"Enter the guest's name or unique handle."}[draft.kind]
+  }
+  rows.push([{text:"Cancel",callback_data:`ew:cancel_field:${draft.token}`}])
+  await send(chatId, (draft.error ? `${draft.error}\n\n` : "") + prompt, {inline_keyboard:rows})
+  return true
+}
+
+function guestLine(guest) {
+  return `#${guest.id}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}`
+}
+
+async function sendGuestPage(env, send, chatId, requestedPage = 0) {
+  const s = await eventCall(env, "owner")
+  const roster = attendingGuests(s)
+  const pages = Math.max(1, Math.ceil(roster.length / GUEST_PAGE_SIZE))
+  const page = Math.max(0, Math.min(requestedPage, pages - 1))
+  const guests = roster.slice(page * GUEST_PAGE_SIZE, (page + 1) * GUEST_PAGE_SIZE)
+  const rows = guests.map(g => [{ text: `Remove #${g.id}: ${Array.from(g.name).slice(0, 40).join("")}`, callback_data: `ew:remove:${g.id}` }])
+  const nav = []
+  if (page > 0) nav.push({ text: "Previous", callback_data: `ew:guests:${page - 1}` })
+  if (page + 1 < pages) nav.push({ text: "Next", callback_data: `ew:guests:${page + 1}` })
+  if (nav.length) rows.push(nav)
+  if (roster.length) rows.push([{ text: "Clear all guests", callback_data: "ew:clear_guests" }])
+  rows.push([{ text: "Add guest", callback_data: "ew:field:add" }])
+  rows.push([{ text: "Event menu", callback_data: "ew:menu" }])
+  await send(chatId, `Confirmed attendees: ${roster.length + 1}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\n\nRuff — host (always included)${guests.length ? `\n${guests.map(guestLine).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
+  return true
+}
+
+async function sendAdminPrompt(env, send, chatId, kind, id) {
+  const action = await eventCall(env, "admin_prompt", { kind, id })
+  if (action.error) { await send(chatId, action.error); return true }
+  const prompt = kind === "remove" ? `Remove confirmed guest #${action.id}: ${action.name}?` : kind === "clear_guests" ? `Clear all ${action.guestCount} guest RSVPs, including their Telegram usernames and group preferences? Ruff remains counted as host. This cannot be undone.` : kind === "clear_visits" ? `Reset the event visit counter from ${action.visits} to zero and clear its visit records? This cannot be undone.` : kind === "clear_times" ? "Clear the published start and end times?" : "Clear the published hotel, address, room and map pin?"
+  const label = {remove:"Remove guest",clear_guests:"Yes, clear all guests",clear_visits:"Yes, reset visits",clear_times:"Yes, clear times",clear_location:"Yes, clear location"}[kind]
+  await send(chatId, `${prompt}\n\nThis only affects the event page. Ruff Beacon and the other event details will remain unchanged.`, { inline_keyboard: [[{ text: label, callback_data: `ew:confirm:${action.token}` }], [{ text: "Cancel", callback_data: `ew:abort:${action.token}` }]] })
+  return true
+}
+
 export async function handleEventCallback(callback, env, send, answer, chatId, callbackId) {
   if (!callback.startsWith("ew:")) return false
-  await answer(callbackId, "Location setup")
+  await answer(callbackId, "Event welcome")
   if (!env.EVENT_WELCOME) { await send(chatId, "Event service unavailable."); return true }
+  if (callback === "ew:menu") return handleEventCommand("/event", env, send, chatId)
+  if (callback === "ew:status") return handleEventCommand("/event_status", env, send, chatId)
+  if (callback === "ew:group") return handleEventCommand("/event_group", env, send, chatId)
+  const field = /^ew:field:(room|message|pin|add|times|date)$/.exec(callback)
+  if (field) return sendFieldDraft(send, chatId, await eventCall(env,"field_start",{kind:field[1]}))
+  const datePick = /^ew:date:(\d{4}-\d{2}-\d{2}|clear):([a-f0-9-]{36})$/.exec(callback)
+  const monthPick = /^ew:month:(\d{4}-\d{2}):([a-f0-9-]{36})$/.exec(callback)
+  const messageAction = /^ew:(review_message|clear_message|undo_message|resume_message):([a-f0-9-]{36})$/.exec(callback)
+  if (datePick || monthPick || messageAction) {
+    const result = datePick ? await eventCall(env,"field_enter",{token:datePick[2],phase:"input",value:datePick[1]==="clear"?"-":datePick[1]}) : monthPick ? await eventCall(env,"field_month",{token:monthPick[2],month:monthPick[1]}) : await eventCall(env,`field_${messageAction[1]}`,{token:messageAction[2]})
+    if (!result) await send(chatId,"Edit expired. Open /event again.")
+    else await sendFieldDraft(send,chatId,result)
+    return true
+  }
+  const pick = /^ew:time:(start|end):(\d{1,4}|until):([a-f0-9-]{36})$/.exec(callback)
+  if (pick) {
+    const data = {phase:pick[1],token:pick[3],...(pick[2] === "until" ? {value:"until"} : {minute:Number(pick[2])})}
+    const result = await eventCall(env,"field_enter",data)
+    if (!result) await send(chatId,"Edit expired. Open /event again.")
+    else await sendFieldDraft(send,chatId,result)
+    return true
+  }
+  const fieldAction = /^ew:(save_field|cancel_field):([a-f0-9-]{36})$/.exec(callback)
+  if (fieldAction) {
+    const result = await eventCall(env,fieldAction[1] === "save_field" ? "field_save" : "field_cancel",{token:fieldAction[2]})
+    if (!result || result.error) await send(chatId,result?.error || "Edit expired. Open /event again.")
+    else if (result.canceled) await send(chatId,"Canceled. Published details are unchanged.",eventMenu())
+    else if (result.saved === "add") { await send(chatId,"Guest confirmed."); await sendGuestPage(env,send,chatId) }
+    else await send(chatId,`Event updated.\n${EVENT_URL}`,eventMenu())
+    return true
+  }
+  const guestPage = /^ew:guests:(\d{1,3})$/.exec(callback)
+  if (guestPage) return sendGuestPage(env, send, chatId, Number(guestPage[1]))
+  const guestRemove = /^ew:remove:(\d+)$/.exec(callback)
+  if (guestRemove) return sendAdminPrompt(env, send, chatId, "remove", Number(guestRemove[1]))
+  if (["ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times"].includes(callback)) return sendAdminPrompt(env, send, chatId, callback.slice(3))
+  const adminAction = /^ew:(confirm|abort):([a-f0-9-]{36})$/.exec(callback)
+  if (adminAction) {
+    const result = await eventCall(env, adminAction[1] === "confirm" ? "admin_confirm" : "admin_cancel", { token: adminAction[2] })
+    if (result.error) await send(chatId, result.error)
+    else if (result.canceled) await send(chatId, "Canceled. Nothing has changed.")
+    else if (result.completed === "clear_visits") await send(chatId, "Event visits reset to 0. Guest list and Ruff Beacon are unchanged.", eventMenu())
+    else if (result.completed === "clear_location" || result.completed === "clear_times") await send(chatId, result.completed === "clear_location" ? "Event location cleared." : "Event times cleared.", eventMenu())
+    else {
+      await send(chatId, result.completed === "clear_guests" ? "All event guest RSVPs cleared. Ruff remains counted as host. Visit count and Ruff Beacon are unchanged." : "Guest removed.")
+      await sendGuestPage(env, send, chatId)
+    }
+    return true
+  }
   if (callback === "ew:start") return sendDraft(send, chatId, await eventCall(env, "draft_start"))
   const match = /^ew:(keep|skip|cancel|restart|publish):(location|address|room|review):([a-f0-9-]{36})$/.exec(callback)
   if (!match) { await send(chatId, "Unknown setup option. Use /event_location."); return true }
@@ -207,6 +499,8 @@ export async function handleEventCommand(message, env, send, chatId) {
   if (!/^\/event(?:_\w+)?$/.test(command)) {
     // Other bot commands keep working; plain text belongs to an active event draft only.
     if (message.startsWith("/") || !env.EVENT_WELCOME) return false
+    const fieldDraft = await eventCall(env, "field_enter", { value: message })
+    if (fieldDraft) return sendFieldDraft(send,chatId,fieldDraft)
     const draft = await eventCall(env, "draft_enter", { value: message, kind: message === "-" ? "skip" : "text" })
     return sendDraft(send, chatId, draft)
   }
@@ -215,11 +509,12 @@ export async function handleEventCommand(message, env, send, chatId) {
   let result
   switch (command) {
     case "/event":
-      await send(chatId, `Event welcome page\n${EVENT_URL}\n\n/event_status - details and counts\n/event_location - guided location setup\n/event_room Room number (or - to clear)\n/event_pin latitude longitude - adjust map\n/event_clear_location - clear hotel, map and room\n/event_message Welcome text (or - to clear)\n/event_guests - confirmed guests and optional contact details\n/event_group - guests who requested an attendee group invitation\n/event_add Name - manually confirm a guest\n/event_remove ID - remove a guest\n\nAnyone with the link can see the location and room. Guest names and Telegram usernames are only shown here.`, { inline_keyboard: [[{ text: "Edit event location", callback_data: "ew:start" }], [{ text: "Open welcome page", url: EVENT_URL }]] })
+      await send(chatId, `Event welcome page\n${EVENT_URL}\n\nChoose an action below. Anyone with the link can see published details, including the room. Guest names and Telegram usernames are only shown here.`, eventMenu())
       return true
     case "/event_status": {
       const s = await eventCall(env, "status")
-      await send(chatId, `${EVENT_URL}\n\nLink visits: ${s.visits}\nConfirmed guests: ${s.confirmed}\nLocation: ${s.location || "Not set"}\nAddress: ${s.address || "Not set"}\nRoom: ${s.room || "Not set"}\nMap: ${s.pin ? `${s.pin.lat}, ${s.pin.lon}` : "Not set"}\nWelcome text: ${s.message || "Blank"}`)
+      const excerpt = Array.from(s.message).slice(0,600).join("")
+      await send(chatId, `${EVENT_URL}\n\nLink visits: ${s.visits}\nConfirmed attendees (including Ruff): ${s.confirmed}\nLocation: ${s.location || "Not set"}\nAddress: ${s.address || "Not set"}\nRoom: ${s.room || "Not set"}\nMap: ${s.pin ? `${s.pin.lat}, ${s.pin.lon}` : "Not set"}\nDate: ${displayDate(s.eventDate)}\nTime: ${scheduleLabel(s.schedule)}\nWelcome text: ${excerpt || "Blank"}${excerpt.length < s.message.length ? "… (full text on welcome page)" : ""}`, eventMenu())
       return true
     }
     case "/event_location": {
@@ -235,37 +530,49 @@ export async function handleEventCommand(message, env, send, chatId) {
       break
     }
     case "/event_cancel": {
+      const fieldCanceled = await eventCall(env,"field_cancel")
       const canceled = await eventCall(env, "draft_cancel")
-      await send(chatId, canceled?.canceled ? "Location setup canceled. Published details are unchanged." : "No active location setup.")
+      await send(chatId, canceled?.canceled || fieldCanceled?.canceled ? "Event edit canceled. Published details are unchanged." : "No active event edit.", eventMenu())
       return true
     }
     case "/event_room": case "/event_message":
-      if (!arg) { await send(chatId, `Use ${command} followed by text, or - to clear it.`); return true }
+      if (!arg) return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:command.slice(7)}))
       result = await eventCall(env, command.slice(7), { value: arg === "-" ? "" : arg }); break
     case "/event_clear_location":
-      result = await eventCall(env, "location", { location: "", address: "", room: "", pin: null }); break
+      return sendAdminPrompt(env,send,chatId,"clear_location")
+    case "/event_time": case "/event_times": return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:"times"}))
+    case "/event_date": {
+      const draft = await eventCall(env,"field_start",{kind:"date"})
+      return sendFieldDraft(send,chatId,arg ? await eventCall(env,"field_enter",{token:draft.token,value:arg}) : draft)
+    }
+    case "/event_clear_times": return sendAdminPrompt(env,send,chatId,"clear_times")
     case "/event_pin": {
+      if (!arg) return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:"pin"}))
       const parts = arg.split(/\s+/)
       if (parts.length !== 2 || !parts.every(Boolean)) { await send(chatId, "Use: /event_pin latitude longitude"); return true }
       result = await eventCall(env, "pin", { lat: Number(parts[0]), lon: Number(parts[1]) }); break
     }
-    case "/event_guests": case "/event_group": {
+    case "/event_guests": return sendGuestPage(env, send, chatId)
+    case "/event_group": {
       const s = await eventCall(env, "owner")
-      const groupOnly = command === "/event_group"
-      const guests = groupOnly ? s.guests.filter(g => g.groupOptIn === true && g.telegram) : s.guests
-      const heading = groupOnly ? "Attendee group invitation requests" : "Confirmed guests"
+      const guests = attendingGuests(s).filter(g => g.groupOptIn === true && g.telegram)
+      const heading = "Attendee group invitation requests"
       let page = `${heading}: ${guests.length}\n`
       for (const guest of guests) {
-        const line = `\n#${guest.id}  ${guest.name}${guest.telegram ? ` — ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}`
+        const line = `\n${guestLine(guest)}`
         if (page.length + line.length > 3800) { await send(chatId, page); page = `${heading} (continued)\n` }
         page += line
       }
-      await send(chatId, page); return true
+      await send(chatId, page, {inline_keyboard:[[{text:"Event menu",callback_data:"ew:menu"}]]}); return true
     }
     case "/event_remove":
+      if (!arg) return sendGuestPage(env, send, chatId)
       if (!/^\d+$/.test(arg)) { await send(chatId, "Use /event_remove ID from /event_guests."); return true }
-      result = await eventCall(env, "remove", { id: Number(arg) }); break
+      return sendAdminPrompt(env, send, chatId, "remove", Number(arg))
+    case "/event_clear_guests": return sendAdminPrompt(env, send, chatId, "clear_guests")
+    case "/event_clear_visits": return sendAdminPrompt(env, send, chatId, "clear_visits")
     case "/event_add":
+      if (!arg) return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:"add"}))
       result = await eventCall(env, "rsvp", { name: arg }); break
     default: await send(chatId, "Use /event for event commands."); return true
   }

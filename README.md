@@ -23,7 +23,7 @@ The public file contains aggregate city, venue, and event counts for all time an
 
 ## Unlisted event welcome page
 
-The standalone `/places/welcome/7a8e28fb9c05fee6c7d3ee1c9d9bfbc0/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex` and uses a random path. This is **not authentication**: anyone who obtains the link can read the event details, including the room number. Share it only with intended guests.
+The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read the event details, including the room number. Share it only with intended guests.
 
 The page starts with blank welcome text and no location. Its visit counter is independent of Ruff Beacon: one visit per browser tab session, with a persistent server-side deduplication ID. Refreshing the tab does not add a visit. This is a count of visits, not unique people, and link previews that do not run JavaScript are not counted. RSVP names are stored only in the separate EventWelcomeState Durable Object; duplicate normalized names count once, and the owner may remove entries. Guest confirmations are self-reported, not identity-verified.
 
@@ -43,17 +43,30 @@ In your existing private Telegram bot chat, use:
 | `/event_location` | Start guided hotel, address, and room setup, then review and publish; also available from the `/event` menu |
 | `/event_location Hotel name \| full public hotel address \| room number` | Optional one-line shortcut to set location and attempt to find the map pin |
 | `/event_cancel` | Cancel an active guided location setup |
+| `/event_date` | Choose a date from month/day buttons or enter YYYY-MM-DD |
+| `/event_time` | Set event start and end times using buttons or custom time text |
+| `/event_clear_times` | Prompt to clear published event times |
 | `/event_room 1234` | Update room independently (`-` clears it) |
 | `/event_pin 33.76 -84.39` | Manually set/correct map coordinates (example only) |
-| `/event_clear_location` | Clear hotel, address, map and room |
+| `/event_clear_location` | Prompt to clear hotel, address, map and room |
 | `/event_message Welcome text` | Update body copy (`-` clears it) |
-| `/event_guests` | View names, IDs, optional Telegram usernames and group invitation preferences privately |
+| `/event_guests` | Manage guests privately with paginated removal buttons and a clear-all button |
 | `/event_group` | View only guests who opted in to an attendee Telegram group invitation (manual invitations) |
 | `/event_add Pup Name` | Manually confirm a guest |
-| `/event_remove 2` | Remove the guest with ID 2 |
+| `/event_remove 2` | Prompt to remove the guest with ID 2 |
+| `/event_clear_guests` | Prompt to clear all confirmed guests and their optional contact details |
+| `/event_clear_visits` | Prompt to reset the visit count and clear visit receipts |
 
 Only the public hotel address is sent to OpenStreetMap's Nominatim geocoder upon a location update; do not include private addresses or room numbers in the address field. Verify the resulting map pin or correct it manually. The page reloads live state every 30 seconds, without requiring a new site publish for updates.
 
 The guided setup keeps unpublished changes private for up to 15 minutes between steps. Reply with the hotel, address and room when prompted, or use the Keep current and No room yet buttons. Publishing requires explicit confirmation; Cancel discards the draft without touching the live details. Other slash commands remain available while setting up the event.
 
+All event actions are available as buttons from `/event` or the guest menu. Room, map pin, welcome text, manual guest add, event date and event times open guided prompts with Save/Cancel; their slash commands remain available. The date picker supports navigating months, choosing a day, entering an ISO date, and clearing the date. The time picker supports quick start-time buttons, end-time suggestions relative to the selected start, custom times such as `8:30 PM` or `20:30`, and `Until we finish`. Times are displayed in venue-local time without automatic timezone conversion; an end time earlier than the start is labeled next day. The date and times can be set independently; they're hidden until configured.
+
+The welcome-text editor accepts up to 16,000 characters across multiple Telegram messages. Paragraph breaks and emoji are preserved; separate messages are joined with a blank line. Review, undo the last part, continue editing, clear, or cancel before saving. Long previews are split into Telegram-sized messages.
+
 RSVPs may include an optional Telegram username for event questions. The group-invitation checkbox is separate, unchecked by default, and requires a username. Neither field is required to confirm attendance. Contact details and group preferences are never returned by the public API; the host can view them through the owner-only Telegram commands above. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; the host can remove a record if the guest requests a new RSVP.
+
+The confirmed attendee count always includes Ruff as host. The host appears on the private roster without a remove button and is not double-counted if the RSVP uses Ruff or the host's Telegram handle. Remove and reset buttons require a separate confirmation that expires after five minutes. Clear all guests removes guest names, contact details, and group preferences, but preserves Ruff's automatic host count (one) and the visit count. Clear all visits removes the event's visit receipts and resets its counter to zero, but preserves the guest list. A page that is already open continues to poll without adding a visit; loading or refreshing the page after resetting can record a new visit. Both actions preserve the welcome text, date, time, location, room, map and all Ruff Beacon data.
+
+The event map uses the same orange-and-yellow paw marker and Leaflet map library as Ruff Beacon. It displays the configured event pin only, not Beacon locations or counts.
