@@ -14,6 +14,49 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("counts exact role combinations once per confirmed guest and separately for the waitlist", async () => {
+    const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
+    configureParty(env)
+    const fetchMock=vi.fn(async()=>Response.json({ok:true}))
+    vi.stubGlobal("fetch",fetchMock)
+    const receipts=[]
+    try {
+      for (const [i,rolePreferences] of [["Top"],["Vers","Top"],["Bottom","Vers"],["Bottom"],["Top","Vers"],[]].entries()) {
+        const receipt=crypto.randomUUID(); receipts.push(receipt)
+        const response=await worker.fetch(request({action:"rsvp",name:`Guest ${i}`,rolePreferences,receipt}),env)
+        const result=await response.json()
+        expect(response.status).toBe(200)
+        expect(result).not.toHaveProperty("roleSummary")
+        expect(result).not.toHaveProperty("newGuest")
+      }
+      const message=JSON.parse(fetchMock.mock.calls.at(-1)[1].body).text
+      expect(message).toContain("Confirmed guest preference totals (6 guests, excluding Ruff)")
+      expect(message).toContain("Top/Vers: 2")
+      expect(message).toContain("Bottom/Vers: 1")
+      expect(message).toMatch(/^Top: 1$/m)
+      expect(message).toMatch(/^Bottom: 1$/m)
+      expect(message).toContain("Not provided: 1")
+      await eventCall(env,"party_status",{value:"full"})
+      const waitingReceipt=crypto.randomUUID()
+      await worker.fetch(request({action:"rsvp",name:"Waiting",rolePreferences:["Side","Vers"],receipt:waitingReceipt}),env)
+      const waitingMessage=JSON.parse(fetchMock.mock.calls.at(-1)[1].body).text
+      expect(waitingMessage).toContain("Waitlist preference totals (1)")
+      expect(waitingMessage).toContain("Vers/Side: 1")
+      await handleEventCallback("ew:preferences",env,send,answer,42,"cb")
+      const breakdown=send.mock.calls.at(-1)[1]
+      expect(breakdown).toContain("Confirmed attendees: 7 (including Ruff)")
+      expect(breakdown).toContain("Confirmed guests: 6")
+      expect(breakdown).toContain("Top/Vers: 2")
+      expect(breakdown).toContain("Waitlisted guests: 1\nVers/Side: 1")
+      await worker.fetch(request({action:"attendance_cancel",receipt:receipts[1]}),env)
+      await eventCall(env,"party_status",{value:"open"})
+      await handleEventCommand("/event_preferences",env,send,42)
+      const updated=send.mock.calls.at(-1)[1]
+      expect(updated).toContain("Top/Vers: 1")
+      expect(updated).toContain("Vers/Side: 1")
+      expect(updated).toContain("Waitlisted guests: 0")
+    } finally {vi.unstubAllGlobals()}
+  })
   it("stores optional multi-select role preferences privately and validates public input", async () => {
     const {env}=harness(),send=vi.fn(async()=>{})
     configureParty(env)
@@ -438,7 +481,7 @@ describe("independent event welcome", () => {
     const actions = {
       "ew:section:details":["ew:field:title","ew:field:message","ew:field:expectations","ew:field:contact"],
       "ew:section:location":["ew:start","ew:field:times","ew:field:date","ew:field:room","ew:field:pin"],
-      "ew:section:guests":["ew:guests:0","ew:group","ew:field:add"],
+      "ew:section:guests":["ew:guests:0","ew:group","ew:field:add","ew:preferences"],
       "ew:controls":["ew:party:preparing","ew:party:open","ew:party:full","ew:party:ended","ew:rsvp:close","ew:field:capacity","ew:room_menu"],
       "ew:section:admin":["ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times","ew:archive","ew:archives"]
     }

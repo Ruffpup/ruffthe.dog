@@ -24,6 +24,25 @@ function validatedRoles(value) {
   if (!Array.isArray(value) || value.length > roleOptions.length || value.some(role => !roleOptions.includes(role))) return null
   return roleOptions.filter(role => value.includes(role))
 }
+function roleBreakdown(guests) {
+  const counts = new Map()
+  let unspecified = 0
+  for (const guest of guests) {
+    const roles = validatedRoles(guest.rolePreferences)
+    if (!roles?.length) { unspecified++; continue }
+    const combination = roles.join("/")
+    counts.set(combination, (counts.get(combination) || 0) + 1)
+  }
+  const rows = [...counts].sort(([a,ac],[b,bc])=>bc-ac || a.localeCompare(b)).map(([combination,count])=>`${combination}: ${count}`)
+  rows.push(`Not provided: ${unspecified}`)
+  return rows.join("\n")
+}
+function roleSummary(s) {
+  return {
+    confirmed: roleBreakdown(confirmedGuests(s)),
+    waitlisted: roleBreakdown(waitlistedGuests(s))
+  }
+}
 function promoteWaiting(s) {
   if (s.partyStatus === "ended" || s.partyStatus === "full") return
   for (const g of waitlistedGuests(s)) {
@@ -317,7 +336,7 @@ export class EventWelcomeState {
         const result = addGuest(s,name,telegram,groupOptIn,receipt,data.public,rolePreferences)
         if (result.error) return result
         kv.put("event",s)
-        return {...publicState(s),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn,rolePreferences}} : {})}
+        return {...publicState(s),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn,rolePreferences},roleSummary:roleSummary(s)} : {})}
       } else if (op === "location") {
         const location = text(data.location, 200), address = text(data.address, 350), room = text(data.room, 100)
         if (location === null || address === null || room === null) return { error: "Invalid location details." }
@@ -373,7 +392,13 @@ async function notifyNewRsvp(env,result) {
     `Role preferences: ${validatedRoles(guest.rolePreferences)?.join(", ") || "Not provided"}`,
     "",
     `Confirmed attendees (including Ruff): ${result.confirmed}`,
-    `Waitlisted: ${result.waitlisted}`
+    `Waitlisted: ${result.waitlisted}`,
+    ...(result.roleSummary ? [
+      "",
+      `📊 Confirmed guest preference totals (${result.confirmed-1} guests, excluding Ruff)`,
+      result.roleSummary.confirmed,
+      ...(result.waitlisted ? ["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted] : [])
+    ] : [])
   ].join("\n")
   try {
     await createTelegram(credentials).sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,
@@ -487,6 +512,7 @@ function eventSection(section) {
     )],
     guests: ["👥 Guests & check-in",keyboard(
       [eventButton("📋 Guest list & check-in","ew:guests:0")],
+      [eventButton("📊 Preference breakdown","ew:preferences")],
       [eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")],
       [backButton()]
     )],
@@ -574,6 +600,26 @@ function guestLine(guest, number, includePreferences = false) {
   return `#${number}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}${guest.waiting ? " [waitlisted]" : guest.checkedIn ? " [checked in]" : ""}${roles?.length ? `\n   Preferences: ${roles.join(", ")}` : ""}`
 }
 
+async function sendPreferenceBreakdown(env,send,chatId) {
+  const s = await eventCall(env,"owner")
+  const confirmed = confirmedGuests(s), waiting = waitlistedGuests(s)
+  await send(chatId,[
+    "📊 Role preference breakdown",
+    "",
+    `Confirmed attendees: ${confirmedCount(s)} (including Ruff)`,
+    `Confirmed guests: ${confirmed.length}`,
+    roleBreakdown(confirmed),
+    "Ruff (host): 1, not included in guest preferences",
+    "",
+    `Waitlisted guests: ${waiting.length}`,
+    roleBreakdown(waiting),
+    "",
+    "Each guest counts once, in their exact combination of selected preferences."
+  ].join("\n"),keyboard([eventButton("🔄 Refresh","ew:preferences"),eventButton("📋 Guest list","ew:guests:0")],
+    [eventButton("👥 Guests menu","ew:section:guests"),backButton()]))
+  return true
+}
+
 async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   const s = await eventCall(env, "owner")
   const roster = numberedRoster(s)
@@ -590,6 +636,7 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   if (page > 0) nav.push({ text: "⬅️ Previous", callback_data: `ew:guests:${page - 1}` })
   if (page + 1 < pages) nav.push({ text: "Next ➡️", callback_data: `ew:guests:${page + 1}` })
   if (nav.length) rows.push(nav)
+  rows.push([eventButton("📊 Preference breakdown","ew:preferences")])
   rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")])
   rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1,true)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
@@ -618,6 +665,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   }
   if (callback === "ew:status") return handleEventCommand("/event_status", env, send, chatId)
   if (callback === "ew:group") return handleEventCommand("/event_group", env, send, chatId)
+  if (callback === "ew:preferences") return sendPreferenceBreakdown(env,send,chatId)
   if (callback === "ew:controls") return sendControls(env,send,chatId)
   if (callback === "ew:room_menu") return handleEventCommand("/event_room_visibility",env,send,chatId)
   if (callback === "ew:archives") return handleEventCommand("/event_archives",env,send,chatId)
@@ -783,6 +831,7 @@ export async function handleEventCommand(message, env, send, chatId) {
       result = await eventCall(env, "pin", { lat: Number(parts[0]), lon: Number(parts[1]) }); break
     }
     case "/event_guests": return sendGuestPage(env, send, chatId)
+    case "/event_preferences": return sendPreferenceBreakdown(env,send,chatId)
     case "/event_group": {
       const s = await eventCall(env, "owner")
       const roster = numberedRoster(s), guests = confirmedGuests(s).filter(g => g.groupOptIn === true && g.telegram)
