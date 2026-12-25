@@ -145,13 +145,6 @@
   <main>
     <h1 id="event-title" style="overflow-wrap: anywhere">Welcome</h1>
     <p id="party-status" role="status" hidden></p>
-    <section id="bookmark-reminder" class="card bookmark-card" aria-labelledby="bookmark-heading">
-      <h2 id="bookmark-heading">🔖 Important: bookmark this page!</h2>
-      <p><strong>Return <span id="return-date">on the day of the event</span></strong> for the latest party status, location, room number and any last-minute updates.</p>
-      <p class="muted">Use your browser's bookmark or favorites option, and return using the same browser to access your RSVP.</p>
-      <button type="button" id="copy-event-link">Copy event link</button>
-      <small id="copy-link-status" role="status"></small>
-    </section>
     <p id="welcome-message" hidden></p>
     <div class="card attendance-card" aria-label="Event attendance">
       <span>Confirmed attendees</span><span id="guest-count" class="count">—</span>
@@ -213,6 +206,13 @@
       <button type="button" id="cancel-rsvp" hidden>Cancel my RSVP</button>
       <p id="receipt-help" class="muted" hidden><strong>Bookmark this page and check back on the day of the event for final details.</strong> Use this same browser to check or cancel your RSVP. If you lose access, contact the host.</p>
       <noscript>Enable JavaScript to RSVP and see event information.</noscript>
+    </section>
+    <section id="bookmark-reminder" class="card bookmark-card" aria-labelledby="bookmark-heading">
+      <h2 id="bookmark-heading">🔖 Important: bookmark this page!</h2>
+      <p><strong>Return <span id="return-date">on the day of the event</span></strong> for the latest party status, location, room number and any last-minute updates.</p>
+      <p class="muted">Use your browser's bookmark or favorites option, and return using the same browser to access your RSVP.</p>
+      <button type="button" id="copy-event-link">Copy event link</button>
+      <small id="copy-link-status" role="status"></small>
     </section>
     <section id="contact-section" class="card" hidden>
       <h2>Questions?</h2>
