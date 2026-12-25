@@ -29,6 +29,38 @@ The page starts with blank welcome text and no location. Its visit counter is in
 
 Deploy only the Telegram Worker (it owns the new event database), then publish the Hugo site. No tap Worker deployment or Beacon destination changes are required.
 
+### Test locally before publishing
+
+On Windows, run `.\scripts\install-party-preview-shortcut.cmd` once from the repository root.
+This creates **Ruff Party - Local Test** on your Windows Desktop (including a
+OneDrive-redirected Desktop). Double-click the shortcut to start the server,
+open both preview pages and keep its terminal visible. If the server is already
+running, it just opens the pages. Do not close the terminal while testing.
+
+From the repository root in a VS Code terminal (Node.js 22+):
+
+```powershell
+node --watch scripts/preview-party.mjs
+```
+
+Open `http://127.0.0.1:8788/ruffparty/` for the guest page and
+`http://127.0.0.1:8788/_preview/` for the simulated private Telegram chat.
+Type `/event` in the simulated chat to test commands and inline buttons; RSVP
+or cancel on the guest page to see notifications. Refresh after editing the
+page or JavaScript; Node watch mode restarts when imported Worker code changes.
+This uses the real event logic with temporary in-memory storage and a fake
+Telegram API. No real event records or bots are touched. It is not a full
+Cloudflare or Telegram emulator: geocoding and external Worker requests are
+disabled, and test data resets on restart. Stop with Ctrl+C.
+
+Run the Worker test suite before publishing, from the repository root:
+
+```powershell
+npm.cmd --prefix ruff-telegram-worker test -- --run
+```
+
+Once satisfied, deploy the Worker and commit/push the batch of changes once.
+
 ```powershell
 cd ruff-telegram-worker
 npm.cmd run deploy
