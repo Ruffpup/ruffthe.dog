@@ -14,6 +14,78 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("distinguishes partial and full browser crew cancellations without exposing the crew in public responses", async () => {
+    const {env}=harness(); configureParty(env)
+    const fetchMock=vi.fn(async()=>Response.json({ok:true}))
+    vi.stubGlobal("fetch",fetchMock)
+    const post=body=>worker.fetch(request(body),env)
+    try {
+      const receipts=Array.from({length:4},()=>crypto.randomUUID())
+      for (const [i,name] of ["Person","Husband","Boyfriend","Unrelated"].entries()) {
+        expect((await post({action:"rsvp",name,receipt:receipts[i]})).status).toBe(200)
+      }
+      fetchMock.mockClear()
+      const crewReceipts=receipts.slice(0,3)
+      expect((await post({action:"attendance_group_cancel",receipts:[receipts[1]],crewReceipts:[receipts[0]]})).status).toBe(400)
+      const partial=await (await post({action:"attendance_group_cancel",receipts:[receipts[1]],crewReceipts})).json()
+      expect(partial.attendanceRecords).toEqual([{attendance:"none"}])
+      expect(partial).not.toHaveProperty("crewStatus")
+      expect(JSON.stringify(partial)).not.toMatch(/Person|Husband|Boyfriend|Unrelated/)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const text=JSON.parse(fetchMock.mock.calls[0][1].body).text
+      for (const line of ["Crew guest #2: Husband - Cancelled","Partial crew cancellation - 2 of 3 RSVPs remain","Crew guest #1: Person - Still coming (confirmed)","Crew guest #3: Boyfriend - Still coming (confirmed)"]) expect(text).toContain(line)
+      expect(text).not.toContain("Unrelated")
+      await post({action:"attendance_group_cancel",receipts:[receipts[0],receipts[2]],crewReceipts:[receipts[0],receipts[2]]})
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body).text).toContain("Full crew cancellation - no guests from this crew are still RSVPed.")
+      expect((await eventCall(env,"owner")).guests.map(g=>g.name)).toEqual(["Unrelated"])
+      const max=Array.from({length:32},()=>crypto.randomUUID())
+      expect((await post({action:"attendance_group_cancel",receipts:max,crewReceipts:max})).status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {vi.unstubAllGlobals()}
+  })
+  it("notifies the party owner of actual individual and group cancellations with updated totals and promotions", async () => {
+    const {env}=harness(); configureParty(env)
+    const fetchMock=vi.fn(async()=>Response.json({ok:true}))
+    vi.stubGlobal("fetch",fetchMock)
+    const pending=[]
+    const post=body=>worker.fetch(request(body),env,{waitUntil:p=>pending.push(p)})
+    try {
+      const draft=await eventCall(env,"field_start",{kind:"capacity"})
+      await eventCall(env,"field_enter",{token:draft.token,value:"3"})
+      await eventCall(env,"field_save",{token:draft.token})
+      const receipts=Array.from({length:4},()=>crypto.randomUUID())
+      for (const [i,name] of ["First","Second","Third","Fourth"].entries()) {
+        await post({action:"rsvp",name,receipt:receipts[i],telegram:`@guest${i}`,rolePreferences:[i===0?"Top":"Vers"]})
+      }
+      await Promise.all(pending); fetchMock.mockClear()
+      const canceled=await (await post({action:"attendance_cancel",receipt:receipts[0]})).json()
+      await Promise.all(pending)
+      expect(canceled).toMatchObject({attendance:"none",confirmed:3})
+      for (const field of ["canceledGuests","promotedGuests","roleSummary","waitlisted"]) expect(canceled).not.toHaveProperty(field)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const [url,init]=fetchMock.mock.calls[0], msg=JSON.parse(init.body)
+      expect(url).toContain("botparty-token/sendMessage")
+      expect(msg.chat_id).toBe(42)
+      for (const fragment of ["RSVP canceled","First (@guest0) - Cancelled (previously confirmed)","Promoted from waitlist:","Third","Confirmed attendees (including Ruff): 3","Waitlisted: 1","Vers: 2"]) expect(msg.text).toContain(fragment)
+      expect(msg.reply_markup.inline_keyboard[0][0].callback_data).toBe("ew:guests:0")
+      await post({action:"attendance_cancel",receipt:receipts[0]})
+      await post({action:"attendance_group_cancel",receipts:[crypto.randomUUID()]})
+      await Promise.all(pending); expect(fetchMock).toHaveBeenCalledTimes(1)
+      const grouped=await (await post({action:"attendance_group_cancel",receipts:[receipts[1],receipts[3],receipts[0]]})).json()
+      await Promise.all(pending)
+      expect(grouped.attendanceRecords).toEqual(Array(3).fill({attendance:"none"}))
+      expect(grouped).not.toHaveProperty("canceledGuests")
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      const batch=JSON.parse(fetchMock.mock.calls[1][1].body).text
+      for (const fragment of ["2 RSVPs canceled","Second (@guest1) - Cancelled (previously confirmed)","Fourth (@guest3) - Cancelled (previously waitlisted)","Confirmed attendees (including Ruff): 2","Waitlisted: 0","Vers: 1"]) expect(batch).toContain(fragment)
+      expect(batch).not.toContain("First")
+      fetchMock.mockRejectedValueOnce(new Error("simulated Telegram outage"))
+      expect((await post({action:"attendance_group_cancel",receipts:[receipts[2]]})).status).toBe(200)
+      await Promise.all(pending)
+      expect((await eventCall(env,"owner")).guests).toEqual([])
+    } finally {vi.unstubAllGlobals()}
+  })
   it("manages multiple independent RSVPs in one browser with receipt-only status and atomic cancellation", async () => {
     const {env}=harness()
     const post=async body=>worker.fetch(request(body),env)

@@ -50,11 +50,22 @@ function roleSummary(s) {
   }
 }
 function promoteWaiting(s) {
-  if (s.partyStatus === "ended" || s.partyStatus === "full") return
+  const promoted = []
+  if (s.partyStatus === "ended" || s.partyStatus === "full") return promoted
   for (const g of waitlistedGuests(s)) {
     if (atCapacity(s)) break
     g.waiting = false; g.confirmedAt = new Date().toISOString()
+    promoted.push(g.name)
   }
+  return promoted
+}
+function cancelGuests(s, guests) {
+  const canceledGuests = guests.filter(Boolean).map(g=>({name:g.name,telegram:g.telegram,waiting:Boolean(g.waiting)}))
+  if (!canceledGuests.length) return {}
+  const removeIds = new Set(guests.filter(Boolean).map(g=>g.id))
+  s.guests = s.guests.filter(g=>!removeIds.has(g.id))
+  const promotedGuests = promoteWaiting(s)
+  return {canceledGuests,promotedGuests,roleSummary:roleSummary(s)}
 }
 function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, publicRequest = false, rolePreferences = []) {
   if (isHost({name,telegram})) return { attendance: "host" }
@@ -116,21 +127,32 @@ export class EventWelcomeState {
       if (op === "attendance_cancel") {
         const g = receiptGuest(s,data.receipt)
         if (!g) return {...publicState(s),attendance:"none"}
-        s.guests = s.guests.filter(x=>x.id !== g.id); promoteWaiting(s); kv.put("event",s)
-        return {...publicState(s),attendance:"none"}
+        const cancellation = cancelGuests(s,[g]); kv.put("event",s)
+        return {...publicState(s),attendance:"none",...cancellation}
       }
       if (op === "attendance_group_status" || op === "attendance_group_cancel") {
         const receipts = validatedReceipts(data.receipts)
         if (!receipts) return {error:"Invalid RSVP group."}
         const guests = receipts.map(receipt=>receiptGuest(s,receipt))
         if (op === "attendance_group_cancel") {
-          const removeIds = new Set(guests.filter(Boolean).map(g=>g.id))
-          if (removeIds.size) {
-            s.guests = s.guests.filter(g=>!removeIds.has(g.id))
-            promoteWaiting(s)
-            kv.put("event",s)
+          const crewReceipts = data.crewReceipts === undefined ? null : validatedReceipts(data.crewReceipts)
+          if (data.crewReceipts !== undefined && (!crewReceipts || !receipts.every(receipt=>crewReceipts.includes(receipt)))) return {error:"Invalid RSVP crew."}
+          // The crew is the set of active registrations whose secret receipts the browser supplied.
+          // Capture their original crew positions, then verify remaining statuses after promotion.
+          const crewBefore = crewReceipts?.map(receipt=>receiptGuest(s,receipt)).filter(Boolean) ?? []
+          const cancellation = cancelGuests(s,guests)
+          if (cancellation.canceledGuests && crewReceipts) {
+            const crew = crewBefore.map((guest,index)=>({guest,number:index+1}))
+            const remaining = crew.flatMap(({guest,number})=>{
+              const current = receiptGuest(s,guest.receipt)
+              return current ? [{number,name:current.name,waiting:Boolean(current.waiting)}] : []
+            })
+            const numbers = new Map(crew.map(({guest,number})=>[guest.name,number]))
+            for (const guest of cancellation.canceledGuests) guest.crewNumber = numbers.get(guest.name)
+            cancellation.crewStatus = {before:crew.length,remaining}
           }
-          return {...publicState(s),attendanceRecords:receipts.map(()=>({attendance:"none"}))}
+          if (cancellation.canceledGuests) kv.put("event",s)
+          return {...publicState(s),attendanceRecords:receipts.map(()=>({attendance:"none"})),...cancellation}
         }
         // Possession of a receipt authorizes only that guest's name and status, not contact or role preferences.
         return {...publicState(s),attendanceRecords:guests.map(g=>g ? {name:g.name,attendance:g.waiting?"waitlisted":"confirmed"} : {attendance:"none"})}
@@ -432,6 +454,46 @@ async function notifyNewRsvp(env,result) {
   }
 }
 
+async function notifyCancellation(env,result) {
+  const credentials = partyCredentials(env)
+  if (!credentials || !result.canceledGuests?.length) return
+  const count = result.canceledGuests.length
+  const heading = count === 1 ? "❌ Ruff Party - RSVP canceled" : `❌ Ruff Party - ${count} RSVPs canceled`
+  const lines = [
+    ...(result.title && result.title !== "Welcome" ? [`Event: ${result.title}`,""] : []),
+    ...result.canceledGuests.map(g=>`${g.crewNumber && result.crewStatus?.before > 1 ? `Crew guest #${g.crewNumber}: ` : ""}${g.name}${g.telegram ? ` (${g.telegram})` : ""} - Cancelled (previously ${g.waiting ? "waitlisted" : "confirmed"})`),
+    ...(result.crewStatus ? [
+      "",
+      result.crewStatus.remaining.length ? `👥 Partial crew cancellation - ${result.crewStatus.remaining.length} of ${result.crewStatus.before} RSVPs remain` : result.crewStatus.before > 1 ? "❌ Full crew cancellation - no guests from this crew are still RSVPed." : "No RSVPs remain in this browser.",
+      ...result.crewStatus.remaining.map(g=>`Crew guest #${g.number}: ${g.name} - ${g.waiting ? "Still waitlisted" : "Still coming (confirmed)"}`)
+    ] : []),
+    ...(result.promotedGuests?.length ? ["","⬆️ Promoted from waitlist:",...result.promotedGuests] : []),
+    "",
+    `Confirmed attendees (including Ruff): ${result.confirmed}`,
+    `Waitlisted: ${result.waitlisted}`,
+    "",
+    `📊 Confirmed guest preference totals (${result.confirmed-1} guests, excluding Ruff)`,
+    result.roleSummary.confirmed,
+    ...(result.waitlisted ? ["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted] : [])
+  ]
+  // Large browser groups may exceed Telegram's message length limit.
+  const pages = []
+  let page = heading + "\n"
+  for (const line of lines) {
+    if (page.length + line.length + 1 > 3800) { pages.push(page); page = `${heading} (continued)\n` }
+    page += `\n${line}`
+  }
+  pages.push(page)
+  try {
+    const telegram = createTelegram(credentials)
+    for (const message of pages) await telegram.sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,
+      {inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}]]},
+      undefined,{link_preview_options:{is_disabled:true}})
+  } catch {
+    console.warn("Ruff Party cancellation notification failed")
+  }
+}
+
 export async function publicEvent(request, env, ctx) {
   try {
     if (request.method === "GET") return json(visitorState(await eventCall(env, "status")))
@@ -445,7 +507,7 @@ export async function publicEvent(request, env, ctx) {
       const { value, done } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > 2048) { await reader.cancel(); return json({ error: "Request too large." }, 413) }
+      if (size > 4096) { await reader.cancel(); return json({ error: "Request too large." }, 413) }
       body += decoder.decode(value, { stream: true })
     }
     let data
@@ -453,9 +515,9 @@ export async function publicEvent(request, env, ctx) {
     if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
     if (data.action.startsWith("attendance_group_") && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
     if (["attendance_status","attendance_cancel"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
-    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, receipts:data.receipts, public:true })
-    if (data.action === "rsvp" && result.newGuest && partyCredentials(env)) {
-      const notification = notifyNewRsvp(env,result)
+    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, receipts:data.receipts, crewReceipts:data.crewReceipts, public:true })
+    if (partyCredentials(env) && ((data.action === "rsvp" && result.newGuest) || (["attendance_cancel","attendance_group_cancel"].includes(data.action) && result.canceledGuests?.length))) {
+      const notification = data.action === "rsvp" ? notifyNewRsvp(env,result) : notifyCancellation(env,result)
       if (ctx?.waitUntil) ctx.waitUntil(notification)
       else await notification
     }

@@ -256,7 +256,7 @@ async function cancelRegistrations(keys, prompt) {
   if (busy || refreshing || !keys.length || !window.confirm(prompt)) return;
   busy = true; renderAttendance();
   try {
-    const result = await request({action:"attendance_group_cancel",receipts:keys});
+    const result = await request({action:"attendance_group_cancel",receipts:keys,crewReceipts:records.map(record=>record.receipt)});
     if (!Array.isArray(result.attendanceRecords) || result.attendanceRecords.length !== keys.length || result.attendanceRecords.some(record=>record?.attendance !== "none")) throw new Error("Unable to verify cancellations.");
     updateReceipts([],keys);
     records = records.filter(record=>!keys.includes(record.receipt));
