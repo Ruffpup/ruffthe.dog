@@ -317,7 +317,7 @@ export class EventWelcomeState {
         const result = addGuest(s,name,telegram,groupOptIn,receipt,data.public,rolePreferences)
         if (result.error) return result
         kv.put("event",s)
-        return {...publicState(s),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn}} : {})}
+        return {...publicState(s),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn,rolePreferences}} : {})}
       } else if (op === "location") {
         const location = text(data.location, 200), address = text(data.address, 350), room = text(data.room, 100)
         if (location === null || address === null || room === null) return { error: "Invalid location details." }
@@ -370,6 +370,7 @@ async function notifyNewRsvp(env,result) {
     `Guest: ${guest.name}`,
     `Telegram: ${guest.telegram || "Not provided"}`,
     `Group invite requested: ${guest.groupOptIn ? "Yes" : "No"}`,
+    `Role preferences: ${validatedRoles(guest.rolePreferences)?.join(", ") || "Not provided"}`,
     "",
     `Confirmed attendees (including Ruff): ${result.confirmed}`,
     `Waitlisted: ${result.waitlisted}`
