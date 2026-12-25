@@ -14,6 +14,42 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("stores optional multi-select role preferences privately and validates public input", async () => {
+    const {env}=harness(),send=vi.fn(async()=>{})
+    configureParty(env)
+    const fetchMock=vi.fn(async()=>Response.json({ok:true}))
+    vi.stubGlobal("fetch",fetchMock)
+    const receipt=crypto.randomUUID()
+    const post=body=>worker.fetch(request(body),env)
+    try {
+      for (const invalid of ["Top",null,["Other"],["Top",{}],["Top","Bottom","Vers","Side","Top"]]) {
+        expect((await post({action:"rsvp",name:"Invalid",rolePreferences:invalid})).status).toBe(400)
+      }
+      const r=await post({action:"rsvp",name:"Role guest",telegram:"@RoleGuest",groupOptIn:true,receipt,rolePreferences:["Side","Top","Vers","Bottom"]})
+      expect(r.status).toBe(200)
+      expect(await r.json()).not.toHaveProperty("rolePreferences")
+      expect((await eventCall(env,"owner")).guests[0].rolePreferences).toEqual(["Top","Bottom","Vers","Side"])
+      expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("Preferences:")
+      expect(JSON.stringify(fetchMock.mock.calls)).not.toContain("Top, Bottom")
+      const noRoles=await post({action:"rsvp",name:"No preferences",rolePreferences:[]})
+      expect(noRoles.status).toBe(200)
+      expect((await eventCall(env,"owner")).guests[1]).not.toHaveProperty("rolePreferences")
+      for(const res of [await worker.fetch(request(),env),await post({action:"attendance_status",receipt}),await post({action:"visit",id:crypto.randomUUID()})]) {
+        const payload=await res.json()
+        expect(payload).not.toHaveProperty("rolePreferences")
+        expect(payload).not.toHaveProperty("guests")
+        expect(JSON.stringify(payload)).not.toContain("Bottom")
+      }
+      await post({action:"rsvp",name:"Role guest",receipt,rolePreferences:["Side"]})
+      expect((await eventCall(env,"owner")).guests[0].rolePreferences).toEqual(["Top","Bottom","Vers","Side"])
+      await handleEventCommand("/event_guests",env,send,42)
+      expect(send.mock.calls.at(-1)[1]).toContain("Preferences: Top, Bottom, Vers, Side")
+      await handleEventCommand("/event_group",env,send,42)
+      expect(send.mock.calls.at(-1)[1]).not.toContain("Preferences:")
+      await post({action:"attendance_cancel",receipt})
+      expect((await eventCall(env,"owner")).guests.some(g=>g.rolePreferences)).toBe(false)
+    } finally { vi.unstubAllGlobals() }
+  })
   it("configures a plain-text event title with review, cancel and reset, preserving archives", async () => {
     const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
     const get=async()=>await (await worker.fetch(request(),env)).json()

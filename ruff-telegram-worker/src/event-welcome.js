@@ -18,6 +18,12 @@ const confirmedCount = s => confirmedGuests(s).length + 1
 const atCapacity = s => s.capacity !== null && confirmedCount(s) >= s.capacity
 const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
 const receiptGuest = (s, receipt) => validReceipt(receipt) ? attendingGuests(s).find(g => g.receipt === receipt.toLowerCase()) : null
+const roleOptions = ["Top", "Bottom", "Vers", "Side"]
+function validatedRoles(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > roleOptions.length || value.some(role => !roleOptions.includes(role))) return null
+  return roleOptions.filter(role => value.includes(role))
+}
 function promoteWaiting(s) {
   if (s.partyStatus === "ended" || s.partyStatus === "full") return
   for (const g of waitlistedGuests(s)) {
@@ -25,13 +31,13 @@ function promoteWaiting(s) {
     g.waiting = false; g.confirmedAt = new Date().toISOString()
   }
 }
-function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, publicRequest = false) {
+function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, publicRequest = false, rolePreferences = []) {
   if (isHost({name,telegram})) return { attendance: "host" }
   const previous = attendingGuests(s).find(g => guestKey(g.name) === guestKey(name) || (telegram && g.telegram?.toLowerCase() === telegram.toLowerCase()))
   if (previous) return publicRequest || (receipt && previous.receipt !== receipt) ? { error: "An RSVP already exists with that name or Telegram username. Use a unique handle or contact the host if it is yours." } : { attendance: previous.waiting ? "waitlisted" : "confirmed" }
   if (s.guests.length >= 500) return { error: "The guest list is full. Contact the host." }
   const waiting = atCapacity(s) || s.partyStatus === "full"
-  s.guests.push({ id:s.nextGuest++, name, telegram, groupOptIn, ...(receipt ? {receipt} : {}), waiting, checkedIn:false, confirmedAt: waiting ? null : new Date().toISOString() })
+  s.guests.push({ id:s.nextGuest++, name, telegram, groupOptIn, ...(rolePreferences.length ? {rolePreferences} : {}), ...(receipt ? {receipt} : {}), waiting, checkedIn:false, confirmedAt: waiting ? null : new Date().toISOString() })
   return {attendance: waiting ? "waitlisted" : "confirmed", created:true}
 }
 const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
@@ -303,10 +309,12 @@ export class EventWelcomeState {
         const username = text(data.telegram ?? "", 33)
         if (username === null || (username && !/^@?[a-z0-9_]{1,32}$/i.test(username))) return { error: "Enter a Telegram username, such as @YourUsername, or leave it blank." }
         if (data.groupOptIn !== undefined && typeof data.groupOptIn !== "boolean") return { error: "Invalid attendee group preference." }
+        const rolePreferences = validatedRoles(data.rolePreferences)
+        if (rolePreferences === null) return { error: "Invalid optional role preferences." }
         const telegram = username ? `@${username.replace(/^@/, "")}` : ""
         const groupOptIn = data.groupOptIn === true
         if (groupOptIn && !telegram) return { error: "Provide a Telegram username to request a group invitation." }
-        const result = addGuest(s,name,telegram,groupOptIn,receipt,data.public)
+        const result = addGuest(s,name,telegram,groupOptIn,receipt,data.public,rolePreferences)
         if (result.error) return result
         kv.put("event",s)
         return {...publicState(s),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn}} : {})}
@@ -396,7 +404,7 @@ export async function publicEvent(request, env, ctx) {
     try { data = JSON.parse(body + decoder.decode()) } catch { return json({ error: "Invalid request." }, 400) }
     if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
     if (data.action.startsWith("attendance_") && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
-    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, receipt:data.receipt, public:true })
+    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, public:true })
     if (data.action === "rsvp" && result.newGuest && partyCredentials(env)) {
       const notification = notifyNewRsvp(env,result)
       if (ctx?.waitUntil) ctx.waitUntil(notification)
@@ -560,8 +568,9 @@ async function sendFieldDraft(send, chatId, draft) {
   return true
 }
 
-function guestLine(guest, number) {
-  return `#${number}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}${guest.waiting ? " [waitlisted]" : guest.checkedIn ? " [checked in]" : ""}`
+function guestLine(guest, number, includePreferences = false) {
+  const roles = includePreferences ? validatedRoles(guest.rolePreferences) : null
+  return `#${number}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}${guest.waiting ? " [waitlisted]" : guest.checkedIn ? " [checked in]" : ""}${roles?.length ? `\n   Preferences: ${roles.join(", ")}` : ""}`
 }
 
 async function sendGuestPage(env, send, chatId, requestedPage = 0) {
@@ -582,7 +591,7 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   if (nav.length) rows.push(nav)
   rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")])
   rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
-  await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
+  await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1,true)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
   return true
 }
 

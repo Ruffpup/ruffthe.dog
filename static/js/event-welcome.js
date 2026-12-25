@@ -33,7 +33,9 @@ function renderSchedule(schedule, eventDate) {
   const valid = schedule && validMinute(schedule.start) && (schedule.end === null || validMinute(schedule.end));
   const date = typeof eventDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(eventDate) ? new Date(`${eventDate}T00:00:00Z`) : null;
   const dateValid = date && Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === eventDate;
-  showText("event-date", dateValid ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date) : "");
+  const dateLabel = dateValid ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date) : "";
+  showText("event-date", dateLabel);
+  $("return-date").textContent = dateLabel ? `on ${dateLabel}` : "on the day of the event";
   $("event-time").hidden = !valid && !dateValid;
   $("time-grid").hidden = !valid;
   $("event-timezone").hidden = !valid;
@@ -91,6 +93,7 @@ function render(s) {
   document.title = `${title} | Ruff the Dog`;
   if (s.attendance) attendance = s.attendance;
   showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
+  $("bookmark-reminder").hidden = s.partyStatus === "ended";
   $("guest-count").textContent = fmt.format(s.confirmed);
   showText("welcome-message", s.message);
   renderSchedule(s.schedule,s.eventDate);
@@ -131,13 +134,22 @@ function syncGroupOptIn() {
 }
 telegramInput.addEventListener("input", syncGroupOptIn);
 syncGroupOptIn();
+$("copy-event-link").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText("https://ruffthe.dog/ruffparty/");
+    $("copy-link-status").textContent = "Event link copied. Save it somewhere private.";
+  } catch {
+    $("copy-link-status").textContent = "Copy the URL from your address bar or use your browser's bookmark option.";
+  }
+});
 $("rsvp-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy || refreshing) return;
   const name = $("guest-name").value.trim();
+  const rolePreferences = Array.from($("rsvp-form").querySelectorAll('input[name="rolePreferences"]:checked'), input => input.value);
   busy = true; renderAttendance();
   try {
-    render(await request({ action: "rsvp", receipt:ensureReceipt(), name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked }));
+    render(await request({ action: "rsvp", receipt:ensureReceipt(), name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked, rolePreferences }));
     $("rsvp-status").textContent = "";
     $("rsvp-form").reset();
     syncGroupOptIn();
