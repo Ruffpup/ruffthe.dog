@@ -3,27 +3,83 @@ const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat();
 let visitId;
 try { visitId = sessionStorage.getItem(api); if (!visitId) { visitId = crypto.randomUUID(); sessionStorage.setItem(api, visitId); } } catch { visitId = crypto.randomUUID(); }
-const receiptKey = `${api}:rsvp`;
-let receipt, attendance = "none", latest, busy = false, refreshing = false;
-try { receipt = localStorage.getItem(receiptKey) || null; } catch { receipt = null; }
-function ensureReceipt() { if (!receipt) { receipt = crypto.randomUUID(); try { localStorage.setItem(receiptKey,receipt); } catch {} } return receipt; }
+const legacyReceiptKey = `${api}:rsvp`, receiptsKey = `${api}:rsvps`;
+const maxReceipts = 32;
+const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
+let receipts = [], records = [], latest, busy = false, refreshing = false, addingGuest = false, storageAvailable = true;
+let registrationSignature;
+function readReceipts() {
+  try {
+    const raw = localStorage.getItem(receiptsKey);
+    let saved;
+    try { saved = JSON.parse(raw || "[]"); } catch { saved = []; }
+    const legacy = localStorage.getItem(legacyReceiptKey);
+    return [...new Set([...(Array.isArray(saved) ? saved : []),legacy].filter(validReceipt).map(r=>r.toLowerCase()))].slice(0,maxReceipts);
+  } catch { storageAvailable = false; return null; }
+}
+function updateReceipts(add = [], remove = []) {
+  const current = storageAvailable ? readReceipts() ?? receipts : receipts;
+  receipts = [...new Set([...current,...add])].filter(r=>!remove.includes(r));
+  try {
+    localStorage.setItem(receiptsKey,JSON.stringify(receipts));
+    localStorage.removeItem(legacyReceiptKey);
+    storageAvailable = true;
+  } catch { storageAvailable = false; }
+}
+receipts = readReceipts() ?? [];
+function renderRegistrationList() {
+  const list = $("registered-guests");
+  const signature = JSON.stringify(records.map(r=>[r.receipt,r.name,r.attendance]));
+  if (registrationSignature !== signature) {
+    list.replaceChildren();
+    for (const record of records) {
+      const item = document.createElement("li");
+      item.className = "registration";
+      const info = document.createElement("div"), name = document.createElement("strong"), status = document.createElement("small");
+      name.textContent = record.name;
+      status.textContent = record.attendance === "confirmed" ? "Confirmed" : "Waitlisted — check back for updates";
+      status.className = record.attendance === "confirmed" ? "registration-confirmed" : "muted";
+      info.append(name,status);
+      const cancel = document.createElement("button");
+      cancel.type = "button"; cancel.className = "cancel-guest";
+      cancel.textContent = "Cancel RSVP";
+      cancel.setAttribute("aria-label",`Cancel RSVP for ${record.name}`);
+      cancel.addEventListener("click",()=>cancelRegistrations([record.receipt],`Cancel the RSVP for ${record.name}? Their spot may be offered to another guest.`));
+      item.append(info,cancel);
+      list.append(item);
+    }
+    registrationSignature = signature;
+  }
+  for (const button of list.querySelectorAll("button")) button.disabled = busy || refreshing;
+}
 function renderAttendance() {
   if (!latest) return;
-  const registered = attendance === "confirmed" || attendance === "waitlisted";
+  const registered = records.length > 0;
   const closed = latest.rsvpOpen === false;
-  $("rsvp-form").hidden = registered || closed;
-  $("rsvp-button").disabled = busy || refreshing || closed;
-  $("rsvp-button").textContent = latest.atCapacity ? "Join the waitlist" : "Count me in";
-  showText("rsvp-availability", closed ? "RSVPs are closed." : latest.atCapacity && !registered ? "The party is at capacity. You can join the waitlist and check back for an opening." : "");
-  showText("attendance-status", attendance === "confirmed" ? "You're confirmed! See you there." : attendance === "waitlisted" ? "You're on the waitlist. Check back here for updates; if a space opens, you'll be confirmed automatically." : attendance === "host" ? "Ruff is already included as host." : "");
-  $("cancel-rsvp").hidden = !registered;
-  $("cancel-rsvp").disabled = busy || refreshing;
+  const full = receipts.length >= maxReceipts;
+  $("rsvp-form").hidden = (registered && !addingGuest) || closed || full;
+  $("rsvp-button").disabled = busy || refreshing || closed || full;
+  $("rsvp-button").textContent = latest.atCapacity ? (registered ? "Add them to the waitlist" : "Join the waitlist") : registered ? "Count them in" : "Count me in";
+  showText("rsvp-availability", closed ? "RSVPs are closed." : full ? "This browser has reached its registration limit. Contact the host for assistance." : latest.atCapacity ? "The party is at capacity. You can join the waitlist and check back for an opening." : "");
+  $("registration-manager").hidden = !registered;
+  $("register-another").hidden = closed || full || addingGuest;
+  $("register-another").disabled = busy || refreshing;
+  $("cancel-all-rsvps").hidden = records.length < 2;
+  $("cancel-all-rsvps").disabled = busy || refreshing;
+  $("cancel-add-guest").hidden = !registered || !addingGuest;
+  $("cancel-add-guest").disabled = busy || refreshing;
   $("receipt-help").hidden = !registered;
+  $("storage-warning").hidden = storageAvailable;
+  renderRegistrationList();
 }
 async function request(data) {
   const response = await fetch(api, { cache: "no-store", ...(data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {}) });
   const result = await response.json();
-  if (!response.ok || result.error) throw new Error(result.error || "Event service unavailable.");
+  if (!response.ok || result.error) {
+    const error = new Error(result.error || "Event service unavailable.");
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 function showText(id, value) { const el = $(id); el.textContent = value || ""; el.hidden = !value; }
@@ -91,7 +147,6 @@ function render(s) {
   const title = typeof s.title === "string" && s.title.trim() ? s.title : "Welcome";
   $("event-title").textContent = title;
   document.title = `${title} | Ruff the Dog`;
-  if (s.attendance) attendance = s.attendance;
   showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
   $("bookmark-reminder").hidden = s.partyStatus === "ended";
   $("guest-count").textContent = fmt.format(s.confirmed);
@@ -122,8 +177,19 @@ async function refresh() {
   renderAttendance();
   try {
     if (!recorded) { render(await request({ action: "visit", id: visitId })); recorded = true; }
-    if (receipt) render(await request({action:"attendance_status",receipt}));
-    else render(await request());
+    if (storageAvailable) receipts = readReceipts() ?? receipts;
+    if (receipts.length) {
+      const keys = [...receipts];
+      const result = await request({action:"attendance_group_status",receipts:keys});
+      if (!Array.isArray(result.attendanceRecords) || result.attendanceRecords.length !== keys.length ||
+          result.attendanceRecords.some(record=>!record || !["none","confirmed","waitlisted"].includes(record.attendance) || (record.attendance !== "none" && typeof record.name !== "string"))) throw new Error("Unable to verify registrations.");
+      records = result.attendanceRecords.flatMap((record,i)=>record.attendance === "none" ? [] : [{...record,receipt:keys[i]}]);
+      updateReceipts([],keys.filter((_,i)=>result.attendanceRecords[i].attendance === "none"));
+      render(result);
+    } else {
+      records = [];
+      render(await request());
+    }
   } catch { $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
   finally {refreshing=false;renderAttendance();}
 }
@@ -145,23 +211,65 @@ $("copy-event-link").addEventListener("click", async () => {
 $("rsvp-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy || refreshing) return;
+  if (storageAvailable) receipts = readReceipts() ?? receipts;
+  if (receipts.length >= maxReceipts) { renderAttendance(); return; }
   const name = $("guest-name").value.trim();
   const rolePreferences = Array.from($("rsvp-form").querySelectorAll('input[name="rolePreferences"]:checked'), input => input.value);
+  // Persist a unique receipt before sending. Even if the network response is lost,
+  // the next refresh can recover the guest's registration from that receipt.
+  const receipt = crypto.randomUUID();
+  updateReceipts([receipt]);
   busy = true; renderAttendance();
   try {
-    render(await request({ action: "rsvp", receipt:ensureReceipt(), name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked, rolePreferences }));
-    $("rsvp-status").textContent = "";
+    const result = await request({ action: "rsvp", receipt, name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked, rolePreferences });
+    if (result.attendance === "host") {
+      updateReceipts([],[receipt]);
+      $("rsvp-status").textContent = "Ruff is already included as host.";
+    } else if (["confirmed","waitlisted"].includes(result.attendance)) {
+      records.push({receipt,name,attendance:result.attendance});
+      $("rsvp-status").textContent = result.attendance === "confirmed" ? `${name} is confirmed!` : `${name} is on the waitlist.`;
+    } else throw new Error("Unable to verify the new registration.");
+    addingGuest = false;
+    render(result);
     $("rsvp-form").reset();
     syncGroupOptIn();
-  } catch (error) { $("rsvp-status").textContent = error.message || "Unable to confirm. Try again."; }
-  finally { busy = false; renderAttendance(); }
+  } catch (error) {
+    if (error.status === 400) updateReceipts([],[receipt]);
+    $("rsvp-status").textContent = error.message || "Unable to confirm. Try again.";
+  } finally { busy = false; renderAttendance(); void refresh(); }
 });
-$("cancel-rsvp").addEventListener("click", async () => {
-  if (!receipt || !window.confirm("Cancel your RSVP? Your spot may be offered to another guest.")) return;
+$("register-another").addEventListener("click",()=>{
+  addingGuest = true;
+  $("rsvp-status").textContent = "";
+  $("rsvp-form").reset();
+  syncGroupOptIn();
+  renderAttendance();
+  $("guest-name").focus();
+});
+$("cancel-add-guest").addEventListener("click",()=>{
+  addingGuest = false;
+  $("rsvp-form").reset();
+  syncGroupOptIn();
+  renderAttendance();
+});
+async function cancelRegistrations(keys, prompt) {
+  if (busy || refreshing || !keys.length || !window.confirm(prompt)) return;
   busy = true; renderAttendance();
-  try { render(await request({action:"attendance_cancel",receipt})); $("rsvp-status").textContent = "Your RSVP has been canceled."; }
+  try {
+    const result = await request({action:"attendance_group_cancel",receipts:keys});
+    if (!Array.isArray(result.attendanceRecords) || result.attendanceRecords.length !== keys.length || result.attendanceRecords.some(record=>record?.attendance !== "none")) throw new Error("Unable to verify cancellations.");
+    updateReceipts([],keys);
+    records = records.filter(record=>!keys.includes(record.receipt));
+    $("rsvp-status").textContent = keys.length === 1 ? "RSVP canceled." : "All selected RSVPs have been canceled.";
+    render(result);
+  }
   catch(error) { $("rsvp-status").textContent = error.message || "Unable to cancel. Try again."; }
-  finally {busy = false; renderAttendance();}
+  finally {busy = false; renderAttendance(); void refresh();}
+}
+$("cancel-all-rsvps").addEventListener("click",()=>{
+  const keys = records.map(record=>record.receipt);
+  void cancelRegistrations(keys,`Cancel all ${keys.length} RSVPs made in this browser? Their spots may be offered to other guests.`);
 });
+window.addEventListener("storage", event=>{ if (event.key === receiptsKey || event.key === legacyReceiptKey) void refresh(); });
 refresh();
 setInterval(refresh, 30000);

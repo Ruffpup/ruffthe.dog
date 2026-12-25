@@ -18,6 +18,12 @@ const confirmedCount = s => confirmedGuests(s).length + 1
 const atCapacity = s => s.capacity !== null && confirmedCount(s) >= s.capacity
 const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
 const receiptGuest = (s, receipt) => validReceipt(receipt) ? attendingGuests(s).find(g => g.receipt === receipt.toLowerCase()) : null
+const MAX_BROWSER_RSVPS = 32
+function validatedReceipts(receipts) {
+  if (!Array.isArray(receipts) || receipts.length < 1 || receipts.length > MAX_BROWSER_RSVPS || !receipts.every(validReceipt)) return null
+  const normalized = receipts.map(receipt=>receipt.toLowerCase())
+  return new Set(normalized).size === normalized.length ? normalized : null
+}
 const roleOptions = ["Top", "Bottom", "Vers", "Side"]
 function validatedRoles(value) {
   if (value === undefined) return []
@@ -64,8 +70,8 @@ const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirm
 // Keep the visit total and any future owner-only metrics behind Telegram authorization.
 function visitorState(s) {
   if (s.error) return { error: s.error }
-  const { title, confirmed, location, address, room, roomReleased, message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity, contact, expectations, attendance } = s
-  return { title, confirmed, location, address, room:roomReleased ? room : "", roomReleased:Boolean(roomReleased && room), message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity:atCapacity || partyStatus === "full", contact, expectations, ...(attendance ? {attendance} : {}) }
+  const { title, confirmed, location, address, room, roomReleased, message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity, contact, expectations, attendance, attendanceRecords } = s
+  return { title, confirmed, location, address, room:roomReleased ? room : "", roomReleased:Boolean(roomReleased && room), message, pin, schedule, eventDate, partyStatus, rsvpOpen, atCapacity:atCapacity || partyStatus === "full", contact, expectations, ...(attendance ? {attendance} : {}), ...(attendanceRecords ? {attendanceRecords} : {}) }
 }
 const DRAFT_TTL = 15 * 60 * 1000
 const ADMIN_TTL = 5 * 60 * 1000
@@ -112,6 +118,22 @@ export class EventWelcomeState {
         if (!g) return {...publicState(s),attendance:"none"}
         s.guests = s.guests.filter(x=>x.id !== g.id); promoteWaiting(s); kv.put("event",s)
         return {...publicState(s),attendance:"none"}
+      }
+      if (op === "attendance_group_status" || op === "attendance_group_cancel") {
+        const receipts = validatedReceipts(data.receipts)
+        if (!receipts) return {error:"Invalid RSVP group."}
+        const guests = receipts.map(receipt=>receiptGuest(s,receipt))
+        if (op === "attendance_group_cancel") {
+          const removeIds = new Set(guests.filter(Boolean).map(g=>g.id))
+          if (removeIds.size) {
+            s.guests = s.guests.filter(g=>!removeIds.has(g.id))
+            promoteWaiting(s)
+            kv.put("event",s)
+          }
+          return {...publicState(s),attendanceRecords:receipts.map(()=>({attendance:"none"}))}
+        }
+        // Possession of a receipt authorizes only that guest's name and status, not contact or role preferences.
+        return {...publicState(s),attendanceRecords:guests.map(g=>g ? {name:g.name,attendance:g.waiting?"waitlisted":"confirmed"} : {attendance:"none"})}
       }
       if (op === "party_status") {
         if (!Object.hasOwn(partyStatuses,data.value)) return {error:"Unknown party status."}
@@ -428,9 +450,10 @@ export async function publicEvent(request, env, ctx) {
     }
     let data
     try { data = JSON.parse(body + decoder.decode()) } catch { return json({ error: "Invalid request." }, 400) }
-    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
-    if (data.action.startsWith("attendance_") && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
-    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, public:true })
+    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
+    if (data.action.startsWith("attendance_group_") && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
+    if (["attendance_status","attendance_cancel"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
+    const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, receipts:data.receipts, public:true })
     if (data.action === "rsvp" && result.newGuest && partyCredentials(env)) {
       const notification = notifyNewRsvp(env,result)
       if (ctx?.waitUntil) ctx.waitUntil(notification)

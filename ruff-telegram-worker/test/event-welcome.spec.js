@@ -14,6 +14,36 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("manages multiple independent RSVPs in one browser with receipt-only status and atomic cancellation", async () => {
+    const {env}=harness()
+    const post=async body=>worker.fetch(request(body),env)
+    const receipts=Array.from({length:4},()=>crypto.randomUUID())
+    const draft=await eventCall(env,"field_start",{kind:"capacity"})
+    await eventCall(env,"field_enter",{token:draft.token,value:"4"})
+    await eventCall(env,"field_save",{token:draft.token})
+    for (const [i,name,rolePreferences] of [[0,"Person",["Top"]],[1,"Husband",["Bottom"]],[2,"Boyfriend",["Top","Vers"]],[3,"Other person",["Side"]]]) {
+      const result=await (await post({action:"rsvp",name,receipt:receipts[i],telegram:`@Guest${i}`,groupOptIn:true,rolePreferences})).json()
+      expect(result.attendance).toBe(i===3?"waitlisted":"confirmed")
+    }
+    expect((await eventCall(env,"owner")).guests.map(g=>[g.telegram,g.rolePreferences])).toEqual([["@Guest0",["Top"]],["@Guest1",["Bottom"]],["@Guest2",["Top","Vers"]],["@Guest3",["Side"]]])
+    const group=await (await post({action:"attendance_group_status",receipts:receipts.slice(0,3)})).json()
+    expect(group.attendanceRecords).toEqual([{name:"Person",attendance:"confirmed"},{name:"Husband",attendance:"confirmed"},{name:"Boyfriend",attendance:"confirmed"}])
+    expect(JSON.stringify(group)).not.toMatch(/Guest0|Top|Bottom|Other person|rolePreferences/)
+    expect(await (await post({action:"attendance_group_status",receipts:[crypto.randomUUID()]})).json()).toMatchObject({attendanceRecords:[{attendance:"none"}]})
+    for (const invalid of [[],[receipts[0],receipts[0]],["fake"],Array.from({length:33},()=>crypto.randomUUID())]) {
+      expect((await post({action:"attendance_group_cancel",receipts:invalid})).status).toBe(400)
+    }
+    expect((await post({action:"rsvp",name:"Person",receipt:crypto.randomUUID()})).status).toBe(400)
+    const canceled=await (await post({action:"attendance_group_cancel",receipts:[receipts[2]]})).json()
+    expect(canceled.attendanceRecords).toEqual([{attendance:"none"}])
+    expect((await eventCall(env,"owner")).guests.map(g=>[g.name,g.waiting])).toEqual([["Person",false],["Husband",false],["Other person",false]])
+    const result=await (await post({action:"attendance_group_cancel",receipts:receipts.slice(0,3)})).json()
+    expect(result.confirmed).toBe(2)
+    expect(result.attendanceRecords).toEqual(Array(3).fill({attendance:"none"}))
+    expect((await eventCall(env,"owner")).guests.map(g=>g.name)).toEqual(["Other person"])
+    expect(await (await post({action:"attendance_status",receipt:receipts[3]})).json()).toMatchObject({attendance:"confirmed"})
+    expect(await (await worker.fetch(request(),env)).json()).not.toHaveProperty("attendanceRecords")
+  })
   it("counts exact role combinations once per confirmed guest and separately for the waitlist", async () => {
     const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
     configureParty(env)
