@@ -17,37 +17,67 @@
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script defer src="/js/event-welcome.js?v=18"></script>
   <style>
-    :root { color-scheme: light; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; --page: #f5f5f5; --ink: #334155; --nav: #334155; --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa; background: var(--page); color: var(--ink); }
-    :root.dark { color-scheme: dark; --page: #262626; --ink: #f8f4ef; --nav: #94a3b8; --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515; }
-    * { box-sizing: border-box; } body { margin: 0; }
-    main { max-width: 640px; padding: 36px 20px 56px; margin: 0 auto; }
+    /* Match the main site's Qubt chrome, layout and Tailwind font tokens. */
+    :root {
+      color-scheme: light;
+      font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+      line-height: 1.5;
+      --page: oklch(0.97 0 0); --ink: oklch(0.372 0.044 257.287); --nav: oklch(0.372 0.044 257.287);
+      --nav-hover: oklch(0.585 0.233 277.117);
+      --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa;
+      background: var(--page); color: var(--ink);
+    }
+    :root.dark {
+      color-scheme: dark; --page: oklch(0.269 0 0); --ink: oklch(0.929 0.013 255.508);
+      --nav: oklch(0.704 0.04 256.788); --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+    main { width: 100%; max-width: 1280px; min-width: 0; padding: 32px 16px 0; margin: 0 auto; flex: 1 0 auto; overflow-wrap: anywhere; }
     .site-header { position: sticky; top: 0; z-index: 1000; background: var(--page); }
-    .site-header { --nav: oklch(0.372 0.044 257.287); }
-    .dark .site-header { --nav: oklch(0.704 0.04 256.788); }
-    .site-header-inner { max-width: 1280px; margin: auto; display: flex; align-items: center; justify-content: space-between; padding: 16px; gap: 16px; min-height: 64px; }
+    .site-header-inner { max-width: 1280px; margin: auto; display: flex; align-items: center; justify-content: space-between; padding: 16px; }
     .site-brand { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 600; line-height: 32px; white-space: nowrap; }
-    .site-brand img { width: 32px; height: 32px; object-fit: contain; }
+    .site-brand img { display: block; width: 32px; height: 32px; object-fit: contain; }
     .site-header a { text-decoration: none; color: var(--nav); }
-    .site-header a:hover, .site-header button:hover { color: oklch(0.585 0.233 277.117); }
-    .site-nav { display: flex; align-items: center; gap: 32px; font-size: 20px; line-height: 28px; }
-    .site-controls { display: flex; align-items: center; gap: 32px; }
-    .site-header .header-button { background: transparent; color: var(--nav); border: 0; padding: 0; margin: 0; min-height: 32px; width: 32px; font: inherit; font-size: 26px; line-height: 1; }
-    .site-header #theme-toggle { display: flex; align-items: center; justify-content: center; width: 24px; height: 28px; min-height: 0; border-radius: 8px; font-size: 14px; font-weight: 400; }
+    /* Keep the brand and theme icons at their normal color; only navigation links change in light mode. */
+    @media (hover: hover) {
+      :root:not(.dark) .site-nav a:hover,
+      :root:not(.dark) #mobile-navigation a:hover { color: var(--nav-hover); }
+      .site-footer a:hover { color: var(--nav-hover); text-decoration: underline; text-decoration-color: var(--nav-hover); }
+    }
+    .site-nav { display: block; white-space: nowrap; font-size: 20px; line-height: 28px; }
+    .site-nav a:not(:last-child) { margin-inline-end: 32px; }
+    .site-controls { display: flex; align-items: stretch; gap: 32px; }
+    .site-header .header-button { display: block; background: transparent; color: var(--nav); border: 0; padding: 0; margin: 0; min-height: 0; width: 32px; height: 32px; font: inherit; border-radius: 0; }
+    .site-header #theme-toggle { width: 24px; height: auto; border-radius: 8px; font-size: 14px; line-height: 20px; font-weight: 400; }
     #theme-toggle svg { width: 24px; height: 24px; }
     #theme-toggle-dark-icon, .dark #theme-toggle-light-icon { display: block; }
     #theme-toggle-light-icon, .dark #theme-toggle-dark-icon { display: none; }
-    .site-header #mobile-toggle { display: none; }
-    .menu-bars { display: block; width: 28px; height: 3px; background: currentColor; border-radius: 2px; margin: auto; box-shadow: 0 -8px currentColor, 0 8px currentColor; }
-    #mobile-navigation { position: absolute; inset: 100% 0 auto; background: var(--page); min-height: calc(100vh - 64px); text-align: center; padding: 32px 16px; }
-    #mobile-navigation a { display: block; padding: 8px; font-size: 36px; }
+    .site-header #mobile-toggle { display: none; position: relative; cursor: pointer; }
+    .menu-bars, .menu-bars::before, .menu-bars::after { position: absolute; width: 32px; height: 3px; background: var(--nav); border-radius: 4px; transition: all .5s; }
+    .menu-bars { top: 14px; left: 0; }
+    .menu-bars::before, .menu-bars::after { content: ""; left: 0; }
+    .menu-bars::before { transform: translateY(-10px); }
+    .menu-bars::after { transform: translateY(10px); }
+    #mobile-toggle[aria-expanded="true"] .menu-bars { background: transparent; }
+    #mobile-toggle[aria-expanded="true"] .menu-bars::before { transform: rotate(45deg); }
+    #mobile-toggle[aria-expanded="true"] .menu-bars::after { transform: rotate(-45deg); }
+    #mobile-navigation { position: absolute; inset: 100% 0 auto; background: var(--page); min-height: 100vh; text-align: center; padding: 32px 0; display: flex; flex-direction: column; align-items: center; transform-origin: top; animation: open-mobile-menu .3s ease-in-out; }
+    #mobile-navigation a { display: block; padding: 8px 12px; font-size: 36px; line-height: 40px; }
+    @keyframes open-mobile-menu { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+    .site-footer { flex-shrink: 0; padding: 40px; text-align: center; color: var(--nav); }
+    .site-footer p { margin: 0; font-size: 16px; line-height: 24px; }
+    .site-footer p:last-child { font-size: 14px; line-height: 20px; }
+    .site-footer a { color: inherit; text-decoration: none; }
     @media (max-width: 767px) {
       .site-nav { display: none; }
-      .site-controls { gap: 16px; }
       .site-header #mobile-toggle { display: block; }
+      .site-header #theme-toggle { height: 32px; }
     }
     @media (min-width: 768px) { #mobile-navigation { display: none !important; } }
-    @media (max-width: 350px) { .site-brand { font-size: 20px; gap: 8px; } .site-controls { gap: 8px; } }
-    h1 { font-size: clamp(2rem, 8vw, 2.5rem); line-height: 1.2; margin: 0 0 24px; font-weight: 800; }
+    @media (min-width: 768px) and (max-width: 800px) { .site-nav a:not(:last-child) { margin-inline-end: 24px; } }
+    @media (max-width: 303px) { .site-brand { font-size: 20px; gap: 8px; } .site-controls { gap: 12px; } }
+    h1 { font-size: 36px; line-height: 40px; margin: 0 0 24px; font-weight: 800; }
     h2 { font-size: 1.15rem; margin: 0 0 12px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
     .attendance-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
@@ -65,7 +95,7 @@
     .beacon-paw-print::before { bottom: 1px; left: 4px; width: 10px; height: 8px; border-radius: 60% 60% 45% 45%; }
     .beacon-paw-print::after { top: 5px; left: 0; width: 4px; height: 5px; border-radius: 50%; box-shadow: 4px -4px currentColor, 10px -4px currentColor, 14px 0 currentColor; }
     label { display: block; margin-bottom: 8px; font-weight: 600; }
-    input[type="text"], button { width: 100%; font: inherit; border-radius: 9px; min-height: 46px; padding: 12px; }
+    input[type="text"], main button { width: 100%; font: inherit; border-radius: 9px; min-height: 46px; padding: 12px; }
     input[type="text"] { background: var(--field); border: 1px solid #888; color: var(--ink); }
     .field { margin-bottom: 16px; } .field small { display: block; margin-top: 6px; line-height: 1.45; }
     .opt-in { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-weight: 500; line-height: 1.45; }
@@ -81,8 +111,8 @@
     .bookmark-card h2 { color: var(--accent); }
     .bookmark-card p { line-height: 1.5; margin: 8px 0; }
     #copy-event-link { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
-    button { border: 0; background: #ff9e38; color: #17130d; font-weight: 750; cursor: pointer; margin-top: 12px; }
-    button:disabled { opacity: .6; cursor: default; }
+    main button { border: 0; background: #ff9e38; color: #17130d; font-weight: 750; cursor: pointer; margin-top: 12px; }
+    main button:disabled { opacity: .6; cursor: default; }
     #directions { color: var(--accent); display: inline-block; margin-top: 12px; }
     #party-status { color: var(--accent); font-weight: 700; margin: 0 0 16px; }
     #expectations-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 0; }
@@ -96,10 +126,11 @@
     .registration .group-join-link { display: inline-block; width: auto; margin: 8px 0 0; color: #222; background: #ffcf44; border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: .9rem; text-decoration: none; }
     .registration-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
     #add-to-calendar { display: inline-block; color: var(--accent); font-weight: 700; margin-top: 12px; }
+    @media (max-width: 420px) { .registration { flex-wrap: wrap; } .registration-actions { flex-direction: row; flex-wrap: wrap; } }
     .registration .cancel-guest { width: auto; margin: 0; flex-shrink: 0; padding: 8px 10px; font-size: .85rem; background: transparent; border: 1px solid #777; color: var(--ink); }
     #cancel-all-rsvps, #cancel-add-guest { background: transparent; border: 1px solid #777; color: var(--ink); }
     #registration-manager { margin-bottom: 16px; }
-    :focus-visible { outline: 3px solid #ffcf44; outline-offset: 3px; }
+    main :focus-visible { outline: 3px solid #ffcf44; outline-offset: 3px; }
     #rsvp-status, #load-status { margin: 10px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
     [hidden] { display: none !important; }
   </style>
@@ -107,24 +138,32 @@
 <body data-event-api="/telegram/event-welcome/7a8e28fb9c05fee6c7d3ee1c9d9bfbc0">
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="site-brand" href="/"><img src="/ruffparty/logo.png" alt=""><span>Ruff the Dog</span></a>
+      <a class="site-brand" href="/"><img src="/ruffparty/logo.png" alt="Logo"><span>Ruff the Dog</span></a>
       <div class="site-controls">
         <nav class="site-nav" aria-label="Main navigation">
-          <a href="/">Home</a><a href="/classes/">Classes</a><a href="/blog/">Blog</a><a href="/beacon-map/">Ruff Beacon</a><a href="/about/">About</a>
+          <a href="/">Home</a>
+          <a href="/classes/">Classes</a>
+          <a href="/blog/">Blog</a>
+          <a href="/beacon-map/">Ruff Beacon</a>
+          <a href="/about/">About</a>
         </nav>
         <button type="button" id="theme-toggle" class="header-button" aria-label="Switch color theme">
           <svg id="theme-toggle-dark-icon" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
             <path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path>
           </svg>
           <svg id="theme-toggle-light-icon" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-            <path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486a1 1 0 00-1.414-1.414l-.707.707a1 1 0 001.414 1.414l.707-.707zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" fill-rule="evenodd" clip-rule="evenodd"></path>
+            <path d="M10 2a1 1 0 011 1v1a1 1 0 11-2 0V3a1 1 0 011-1zm4 8a4 4 0 11-8 0 4 4 0 018 0zm-.464 4.95l.707.707a1 1 0 001.414-1.414l-.707-.707a1 1 0 00-1.414 1.414zm2.12-10.607a1 1 0 010 1.414l-.706.707a1 1 0 11-1.414-1.414l.707-.707a1 1 0 011.414 0zM17 11a1 1 0 100-2h-1a1 1 0 100 2h1zm-7 4a1 1 0 011 1v1a1 1 0 11-2 0v-1a1 1 0 011-1zM5.05 6.464A1 1 0 106.465 5.05l-.708-.707a1 1 0 00-1.414 1.414l.707.707zm1.414 8.486l-.707.707a1 1 0 01-1.414-1.414l.707-.707a1 1 0 011.414 1.414zM4 11a1 1 0 100-2H3a1 1 0 000 2h1z" fill-rule="evenodd" clip-rule="evenodd"></path>
           </svg>
         </button>
         <button type="button" id="mobile-toggle" class="header-button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mobile-navigation"><span class="menu-bars" aria-hidden="true"></span></button>
       </div>
     </div>
     <nav id="mobile-navigation" aria-label="Mobile navigation" hidden>
-      <a href="/">Home</a><a href="/classes/">Classes</a><a href="/blog/">Blog</a><a href="/beacon-map/">Ruff Beacon</a><a href="/about/">About</a>
+      <a href="/">Home</a>
+      <a href="/classes/">Classes</a>
+      <a href="/blog/">Blog</a>
+      <a href="/beacon-map/">Ruff Beacon</a>
+      <a href="/about/">About</a>
     </nav>
   </header>
   <script>
@@ -247,5 +286,10 @@
       <a id="host-contact" target="_blank" rel="noopener noreferrer">Contact the host on Telegram</a>
     </section>
   </main>
+  <footer class="site-footer">
+    <p>© <span id="copyright-year">2026</span> Ruff</p>
+    <p>Published with <a href="https://gohugo.io" target="_blank" rel="noopener noreferrer">Hugo</a> &amp; <a href="https://github.com/chrede88/qubt" target="_blank" rel="noopener noreferrer">Qubt</a></p>
+  </footer>
+  <script>document.getElementById("copyright-year").textContent = new Date().getFullYear();</script>
 </body>
 </html>
