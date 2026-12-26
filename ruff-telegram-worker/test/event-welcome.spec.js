@@ -14,6 +14,31 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("lets only the owner select a private event group from the bot's chat picker",async()=>{
+    const {env}=harness();configureParty(env)
+    const calls=[],invite="https://t.me/+picker_test"
+    vi.stubGlobal("fetch",vi.fn(async(url,init)=>{
+      const method=String(url).split("/").at(-1),body=JSON.parse(init.body);calls.push({method,body})
+      return Response.json({ok:true,result:method==="createChatInviteLink"?{invite_link:invite}:true})
+    }))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env)
+    const ownerChat={id:42,type:"private"}, owner={id:42}
+    const callback={id:"picker",data:"ew:group_picker",from:owner,message:{chat:ownerChat,message_id:1}}
+    try{
+      expect((await hook({callback_query:callback})).status).toBe(200)
+      const reply=calls.find(c=>c.method==="sendMessage").body.reply_markup.keyboard[0][0].request_chat
+      expect(reply).toMatchObject({chat_is_channel:false,chat_has_username:false,chat_is_created:true,bot_is_member:true})
+      const selected={chat:ownerChat,from:owner,chat_shared:{request_id:reply.request_id,chat_id:-100123}}
+      expect((await hook({message:{...selected,from:{id:99}}})).status).toBe(403)
+      await hook({message:{...selected,chat_shared:{...selected.chat_shared,request_id:reply.request_id+1}}})
+      expect(calls.filter(c=>c.method==="createChatInviteLink")).toHaveLength(0)
+      await hook({message:selected})
+      expect(calls.filter(c=>c.method==="createChatInviteLink")).toEqual([{method:"createChatInviteLink",body:{chat_id:-100123,name:"Ruff Party RSVPs",creates_join_request:true}}])
+      expect((await eventCall(env,"owner")).groupChat).toEqual({chatId:-100123,invite})
+      expect(calls.at(-1).body.text).toContain("Event group connected")
+      await hook({message:selected});expect(calls.filter(c=>c.method==="createChatInviteLink")).toHaveLength(1)
+    }finally{vi.unstubAllGlobals()}
+  })
   it("connects an owner-authorized group and requires manual approval of matching join requests",async()=>{
     const {env}=harness();configureParty(env)
     const invite="https://t.me/+test_invite",chat={id:-100123,type:"supergroup"}

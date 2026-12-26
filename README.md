@@ -48,7 +48,8 @@ Open `http://127.0.0.1:8788/ruffparty/` for the guest page and
 Type `/event` in the simulated chat to test commands and inline buttons; RSVP
 or cancel on the guest page to see notifications. Refresh after editing the
 page or JavaScript; Node watch mode restarts when imported Worker code changes.
-To simulate a group connection, send `/event_connect` in the preview chat.
+To simulate a group connection, send `/event_group` in the preview chat, choose
+Connect Telegram group, then select the demo group.
 After an RSVP with a Telegram username, click Join Telegram group chat for that guest, then send `/preview_join @handle` with that guest's handle,
 then click Add or Deny. The preview cannot join a real Telegram group.
 This uses the real event logic with temporary in-memory storage and a fake
@@ -161,8 +162,11 @@ The welcome page prominently asks guests to bookmark it and return on the event 
 Create a private Telegram group and add the dedicated Ruff Party bot as an
 administrator with permission to invite users. Open `/event_group` in the
 bot's private chat and click **Enable join requests** once to subscribe the
-existing webhook to join requests without changing credentials. Then type
-`/event_connect` in the actual private group as yourself (not anonymously).
+existing webhook to join requests without changing credentials. Select
+**Connect Telegram group**, then use Telegram's group picker to choose the
+private group you created with the bot already added. This works without a
+group message. The older `/event_connect` command in the actual group as
+yourself (not anonymously) is still supported as a fallback.
 The bot creates a join-request-only invitation link, associated with this
 event, rather than requiring you to paste an ordinary group link. Only one
 group is supported per event; archiving resets the association.

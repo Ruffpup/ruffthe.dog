@@ -129,6 +129,18 @@ export class EventWelcomeState {
       const s = {...empty(), roomReleased:Boolean(stored.room), ...stored}
       if (op === "status") return publicState(s)
       if (op === "owner") return s
+      if (op === "group_picker_start") {
+        if (s.groupChat) return {error:"An event group is already connected."}
+        const requestId=crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff
+        kv.put("groupPicker",{requestId,expires:Date.now()+DRAFT_TTL})
+        return {requestId}
+      }
+      if (op === "group_picker_claim") {
+        const picker=kv.get("groupPicker")
+        if (s.groupChat || !picker || picker.expires<=Date.now() || picker.requestId!==data.requestId || !Number.isSafeInteger(data.chatId) || data.chatId>=0) return {error:"Group selection expired or is invalid. Tap Connect Telegram group and select it again."}
+        kv.delete("groupPicker")
+        return {chatId:data.chatId}
+      }
       if (op === "attendance_group_opt_in") {
         const g=receiptGuest(s,data.receipt)
         if (!g || g.waiting || !g.telegram || !s.groupChat || s.partyStatus === "ended") return {error:"A confirmed RSVP with a Telegram username is required to join the event group."}
@@ -357,7 +369,7 @@ export class EventWelcomeState {
           const stats = publicState(s), archivedAt = new Date().toISOString()
           kv.put(`archive:${archivedAt}:${crypto.randomUUID()}`, {archivedAt,title:stats.title,eventDate:s.eventDate,location:s.location,schedule:s.schedule,visits:s.visits,confirmed:stats.confirmed,waitlisted:stats.waitlisted,checkedIn:stats.checkedIn})
           for (const [key] of [...kv.list({prefix:"visit:"})]) kv.delete(key)
-          kv.put("locationDraft",null); kv.put("fieldDraft",null)
+          kv.put("locationDraft",null); kv.put("fieldDraft",null); kv.delete("groupPicker")
           Object.assign(s,empty(),{nextGuest:s.nextGuest,rsvpOpen:false})
         } else return { error: "Unknown event action." }
         kv.put("event", s)
@@ -732,7 +744,7 @@ async function sendGroupPage(env,send,chatId,requestedPage=0) {
   const guests=confirmedGuests(s).filter(g=>g.groupOptIn && g.telegram)
   const pages=Math.max(1,Math.ceil(guests.length/GUEST_PAGE_SIZE)), page=Math.min(requestedPage,pages-1)
   const slice=guests.slice(page*GUEST_PAGE_SIZE,(page+1)*GUEST_PAGE_SIZE)
-  const lines=[`Guests requesting to join the Telegram group chat: ${guests.length}`,s.groupChat?"Group connected — approve or deny requests here.":"Group not connected. Add the bot as an administrator in your private group, then send /event_connect in that group.",`Awaiting guest: ${guests.filter(g=>!g.groupRequest).length} | Pending approval: ${guests.filter(g=>g.groupRequest?.status==="pending").length} | Approved: ${guests.filter(g=>g.groupRequest?.status==="approved").length} | Denied: ${guests.filter(g=>g.groupRequest?.status==="denied").length}`]
+  const lines=[`Guests requesting to join the Telegram group chat: ${guests.length}`,s.groupChat?"Group connected — approve or deny requests here.":"Group not connected. Add the bot as an administrator in your private group, then select Connect Telegram group below.",`Awaiting guest: ${guests.filter(g=>!g.groupRequest).length} | Pending approval: ${guests.filter(g=>g.groupRequest?.status==="pending").length} | Approved: ${guests.filter(g=>g.groupRequest?.status==="approved").length} | Denied: ${guests.filter(g=>g.groupRequest?.status==="denied").length}`]
   const rows=[]
   if(!guests.length) lines.push("No confirmed guests have requested a Telegram group chat invitation yet.")
   for(const g of slice){
@@ -740,6 +752,7 @@ async function sendGroupPage(env,send,chatId,requestedPage=0) {
     if(g.groupRequest?.status==="pending")rows.push([eventButton(`✅ Add #${n}`,`ew:join:approve:${g.groupRequest.token}`),eventButton(`❌ Deny #${n}`,`ew:join:deny:${g.groupRequest.token}`)])
   }
   if(pages>1){lines.push(`Page ${page+1} of ${pages}`); const nav=[];if(page>0)nav.push(eventButton("Previous",`ew:group:${page-1}`));if(page+1<pages)nav.push(eventButton("Next",`ew:group:${page+1}`));rows.push(nav)}
+  if(!s.groupChat)rows.push([eventButton("🔗 Connect Telegram group","ew:group_picker")])
   rows.push([eventButton("⚙️ Enable join requests","ew:group_enable")],[eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId,lines.join("\n\n"),keyboard(...rows));return true
 }
@@ -811,10 +824,16 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   if (callback === "ew:group") return sendGroupPage(env,send,chatId)
   const groupPage=/^ew:group:(\d+)$/.exec(callback)
   if(groupPage)return sendGroupPage(env,send,chatId,Number(groupPage[1]))
+  if(callback === "ew:group_picker") {
+    const picker=await eventCall(env,"group_picker_start")
+    if(picker.error){await send(chatId,picker.error);return true}
+    await send(chatId,"Select your private event group using the keyboard below. The Ruff Party bot must already be an administrator with permission to invite users.",{keyboard:[[{text:"🔗 Select event group",request_chat:{request_id:picker.requestId,chat_is_channel:false,chat_has_username:false,chat_is_created:true,bot_is_member:true,request_title:true}}]],resize_keyboard:true,one_time_keyboard:true})
+    return true
+  }
   if(callback === "ew:group_enable") {
     const credentials=partyCredentials(env)
     if(!credentials){await send(chatId,"Dedicated party bot credentials are not configured.");return true}
-    try{await createTelegram(credentials).enablePartyJoinRequests();await send(chatId,"✅ Join-request updates enabled. Add this bot as a group administrator with invite permissions, then send /event_connect in your private group.")}
+    try{await createTelegram(credentials).enablePartyJoinRequests();await send(chatId,"✅ Join-request updates enabled. Add this bot as a group administrator with invite permissions, then select Connect Telegram group.",keyboard([eventButton("🔗 Connect Telegram group","ew:group_picker")]))}
     catch{await send(chatId,"Could not enable Telegram join-request updates. Try again later.")}
     return true
   }
