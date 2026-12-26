@@ -64,3 +64,23 @@ export function roleCapacityText(allocation, percentages) {
     ...(overflow(allocation)?["Existing confirmed guests exceed the allocation; no one has been removed."]:[])
   ].join("\n")
 }
+
+
+// Show the actual mix, independently of the configured capacity target.
+// Keep flexible selections separate and apportion rounded tenths to total 100%.
+export function roleMixText(roles, label="Current confirmed mix (including Ruff)") {
+  const counts={top:0,bottom:0,flexible:0}
+  for(const selected of roles)counts[roleBucket(selected)]++
+  if(!roles.length)return label+": No confirmed guests yet."
+  const rows=Object.entries(counts).map(([bucket,count],i)=>{
+    const exact=count*1000/roles.length
+    return {bucket,count,i,tenths:Math.floor(exact),remainder:exact-Math.floor(exact)}
+  })
+  let spare=1000-rows.reduce((total,row)=>total+row.tenths,0)
+  for(const row of [...rows].sort((a,b)=>b.remainder-a.remainder||a.i-b.i)){
+    if(spare<=0)break
+    row.tenths++;spare--
+  }
+  const names={top:"Top",bottom:"Bottom/Side/unspecified",flexible:"Flexible"}
+  return `${label} (${roles.length}): ${rows.map(r=>`${names[r.bucket]} ${r.tenths/10}% (${r.count})`).join(" | ")}`
+}

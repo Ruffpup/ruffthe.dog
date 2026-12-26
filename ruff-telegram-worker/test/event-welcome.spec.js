@@ -1264,3 +1264,30 @@ it("counts Side and unspecified in the Bottom allocation without changing record
   await eventCall(env,"attendance_cancel",{receipt:side.receipt})
   expect((await eventCall(env,"attendance_status",{receipt:bottom.receipt})).attendance).toBe("confirmed")
 })
+
+
+it("reports current confirmed percentage mix including Ruff, keeping flexible guests separate even with limits off",async()=>{
+  const {env}=harness(),send=vi.fn(async()=>{})
+  configureParty(env)
+  const fetchMock=vi.fn(async()=>Response.json({ok:true}));vi.stubGlobal("fetch",fetchMock)
+  try{
+    for(const [name,rolePreferences] of [["Top guest",["Top"]],["Flexible guest",["Vers","Top"]]]){
+      const result=await worker.fetch(request({action:"rsvp",name,rolePreferences,receipt:crypto.randomUUID()}),env)
+      expect(result.status).toBe(200)
+    }
+    // Ruff is unspecified and counts in the Bottom bucket; round the three shares to 100%.
+    const expected="Current confirmed mix (including Ruff) (3): Top 33.4% (1) | Bottom/Side/unspecified 33.3% (1) | Flexible 33.3% (1)"
+    expect((await eventCall(env,"summary")).roleCapacitySummary).toContain(expected)
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).text).toContain(expected)
+    await handleEventCommand("/event_status",env,send,42)
+    expect(send.mock.calls.at(-1)[1]).toContain(expected)
+    await eventCall(env,"party_status",{value:"full"})
+    await eventCall(env,"rsvp",{name:"Waiting",rolePreferences:["Top"],receipt:crypto.randomUUID()})
+    expect((await eventCall(env,"summary")).roleCapacitySummary).toContain(expected)
+    const publicStatus=await (await worker.fetch(request(),env)).json()
+    expect(JSON.stringify(publicStatus)).not.toContain("Current confirmed mix")
+    const set=async(kind,value)=>{const d=await eventCall(env,"field_start",{kind});await eventCall(env,"field_enter",{token:d.token,value});await eventCall(env,"field_save",{token:d.token})}
+    await set("capacity","5");await set("role_capacity","100 0")
+    expect((await eventCall(env,"summary")).roleCapacitySummary).toContain("Guest-only mix (Ruff excluded) (2): Top 50% (1) | Bottom/Side/unspecified 0% (0) | Flexible 50% (1)")
+  }finally{vi.unstubAllGlobals()}
+})

@@ -1,4 +1,4 @@
-import { roleAllocation, roleFits, roleCapacityText, parseRoleCapacity, topOnlyMode } from "./event-role-capacity.js"
+import { roleAllocation, roleFits, roleCapacityText, parseRoleCapacity, topOnlyMode, roleMixText } from "./event-role-capacity.js"
 import { volunteerIds, volunteerOptions, volunteerNames, volunteerSelection, parsePositions, validateVolunteerConfig, volunteerSummary } from "./event-volunteers.js"
 import { partyCredentials } from "./auth.js"
 import { createTelegram } from "./telegram.js"
@@ -75,11 +75,19 @@ const roleLabel = roles => roles?.length ? roles.join("/") : "Not provided"
 const allocation = s => s.rolePreferencesEnabled?roleAllocation(s.capacity,s.roleCapacity,confirmedGuests(s).map(g=>validatedRoles(g.rolePreferences)||[]),hostRoles(s)):null
 const waitsForRole = (s,roles) => !roleFits(allocation(s),roles)
 const mustWait = (s,roles) => atCapacity(s)||s.partyStatus==="full"||waitsForRole(s,roles)
-const capacityText = s => roleCapacityText(allocation(s),s.roleCapacity)
+const capacityText = s => {
+  if(!s.rolePreferencesEnabled)return roleCapacityText(null,s.roleCapacity)
+  const guests=confirmedGuests(s).map(g=>validatedRoles(g.rolePreferences)||[])
+  return [
+    roleCapacityText(allocation(s),s.roleCapacity),
+    roleMixText([hostRoles(s),...guests]),
+    ...(topOnlyMode(s.roleCapacity)?[roleMixText(guests,"Guest-only mix (Ruff excluded)")]:[])
+  ].join("\n")
+}
 function roleSummary(s) {
   return {
     confirmed: roleBreakdown([...confirmedGuests(s),{rolePreferences:hostRoles(s)}]),
-    ...(s.rolePreferencesEnabled&&s.roleCapacity?{capacity:capacityText(s)}:{}),
+    ...(s.rolePreferencesEnabled?{capacity:capacityText(s)}:{}),
     waitlisted: roleBreakdown(waitlistedGuests(s))
   }
 }
@@ -971,7 +979,7 @@ async function sendPreferenceBreakdown(env,send,chatId) {
     "",
     "Confirmed preference totals (including Ruff):",
     roleSummary(s).confirmed,
-    ...(s.roleCapacity?["",capacityText(s)]:[]),
+    "",capacityText(s),
     "",
     `Waitlisted guests: ${waiting.length}`,
     roleBreakdown(waiting),
@@ -1089,7 +1097,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   if(roleAction){
     const action={c:"clear",s:"save",x:"cancel"}[roleAction[1]],result=await eventCall(env,"role_edit_"+action,{token:roleAction[2]})
     if(action==="clear"||result.error)return sendRoleEditor(send,chatId,result)
-    await send(chatId,result.canceled?"Preference edit canceled. No changes made.":`Preferences saved for ${result.name}: ${roleLabel(result.roles)}\n\nConfirmed preference totals (including Ruff):\n${result.roleSummary.confirmed}${result.promotedGuests?.length?"\n\nPromoted from waitlist: "+result.promotedGuests.join(", "):""}`,keyboard([eventButton("Preference breakdown","ew:preferences"),eventButton("Guest list","ew:guests:0")],[backButton()]))
+    await send(chatId,result.canceled?"Preference edit canceled. No changes made.":`Preferences saved for ${result.name}: ${roleLabel(result.roles)}\n\nConfirmed preference totals (including Ruff):\n${result.roleSummary.confirmed}${result.roleSummary.capacity?"\n\n"+result.roleSummary.capacity:""}${result.promotedGuests?.length?"\n\nPromoted from waitlist: "+result.promotedGuests.join(", "):""}`,keyboard([eventButton("Preference breakdown","ew:preferences"),eventButton("Guest list","ew:guests:0")],[backButton()]))
     return true
   }
   if (callback === "ew:preferences") return sendPreferenceBreakdown(env,send,chatId)

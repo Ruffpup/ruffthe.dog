@@ -303,3 +303,6 @@ Role capacity percentages, actual slot counts, flexible attendees, remaining rol
 
 
 The **100% Top guests (Ruff separate)** preset (or `100 0`) reserves one host spot within overall event capacity and uses all remaining guest slots for Top-capable guests. Top, Vers, and Top/Bottom qualify; Bottom-only, Side-only, and unspecified preferences waitlist. Ruff's previously selected preferences are unchanged. Existing confirmed guests are grandfathered. Normal allocations continue to include Ruff and count Side-only and unspecified preferences toward the Bottom allocation. This does not change the recorded preferences or the separately configured waitlist priority order.
+
+
+Whenever role preferences are enabled, the private bot also reports the current confirmed percentage mix, independently of capacity limits. Each attendee counts once in Top, Bottom allocation (including Side or unspecified), or Flexible. The percentages are rounded to tenths and total 100%; waitlisted guests are not included. In 100% Top guests mode, an additional guest-only mix excludes Ruff so the host's separate spot does not skew the guest allocation.
