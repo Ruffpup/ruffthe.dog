@@ -26,10 +26,11 @@ const rolePriority = g => {
   const roles=validatedRoles(g.rolePreferences)||[]
   return roles.includes("Top")?0:roles.includes("Vers")?1:roles.includes("Bottom")?2:3
 }
-const waitlistedGuests = s => {
+const waitlistedGuests = (s,byRole=s.rolePreferencesEnabled&&s.rolePriorityEnabled) => {
   const guests=attendingGuests(s).filter(g=>g.waiting)
-  return s.rolePreferencesEnabled&&s.rolePriorityEnabled?guests.sort((a,b)=>rolePriority(a)-rolePriority(b)||a.id-b.id):guests
+  return guests.sort((a,b)=>(byRole?rolePriority(a)-rolePriority(b):0)||a.id-b.id)
 }
+const promotionOrderLabel = mode => mode==="role"?"Top → Vers → Bottom → other (signup order within each)":"First come, first served (signup order)"
 const numberedRoster = s => [...confirmedGuests(s), ...waitlistedGuests(s)]
 const partyStatuses = {preparing:"Preparing",open:"Open for arrivals",full:"At capacity",ended:"Party ended"}
 const confirmedCount = s => confirmedGuests(s).length + 1
@@ -135,7 +136,7 @@ const ADMIN_TTL = 5 * 60 * 1000
 const GUEST_PAGE_SIZE = 8
 const fields = ["location", "address", "room", "review"]
 const maxFieldLength = { location: 200, address: 350, room: 100 }
-const fieldKinds = ["title", "room", "message", "pin", "add", "times", "date", "timezone", "capacity", "contact", "expectations", "volunteer_limit", "volunteer_positions", "role_capacity"]
+const fieldKinds = ["title", "room", "message", "pin", "add", "times", "date", "timezone", "capacity", "contact", "expectations", "volunteer_limit", "volunteer_positions", "role_capacity", "clear_waitlist"]
 const longField = kind => kind === "message" || kind === "expectations"
 const WELCOME_LIMIT = 16000
 const validMonth = value => typeof value === "string" && /^(?:19\d\d|20\d\d|21\d\d)-(?:0[1-9]|1[0-2])$/.test(value)
@@ -361,10 +362,16 @@ export class EventWelcomeState {
         if (draft && draft.expires <= Date.now()) { draft = null; kv.put("fieldDraft", null) }
         if (op === "field_start") {
           if (!fieldKinds.includes(data.kind)) return { error: "Unknown event edit." }
+          if(data.kind==="clear_waitlist"&&(s.partyStatus==="ended"||!waitlistedGuests(s).length))return {error:s.partyStatus==="ended"?"This event has ended. Reopen the event before promoting guests.":"The waitlist is empty."}
           draft = { kind: data.kind, phase: data.kind === "times" ? "start" : "input", token: crypto.randomUUID(), expires: Date.now() + DRAFT_TTL }
           if (data.kind === "date") draft.month = s.eventDate?.slice(0,7) || new Date().toISOString().slice(0,7)
           if (data.kind === "title") draft.current = s.title || "Welcome"
           if (data.kind === "timezone") draft.current = s.timezone
+          if(data.kind==="clear_waitlist"){
+            draft.waitlisted=waitlistedGuests(s).length
+            if(s.rolePreferencesEnabled)draft.phase="order"
+            else {draft.waitlistOrder="fifo";draft.priority=promotionOrderLabel("fifo")}
+          }
           if(data.kind==="role_capacity")draft.current=s.roleCapacity
           if(data.kind==="volunteer_limit")draft.current=s.volunteerLimit
           if(data.kind==="volunteer_positions")draft.current=s.volunteerPositions
@@ -376,6 +383,12 @@ export class EventWelcomeState {
         if (data.phase && draft.phase !== data.phase) return { error: "That step is no longer active. Follow the latest prompt." }
         if (op === "field_cancel") { kv.put("fieldDraft", null); return { canceled: true } }
         if (op === "field_get") return draft
+        if(op==="field_waitlist_order"){
+          if(draft.kind!=="clear_waitlist"||draft.phase!=="order"||data.token!==draft.token||!["role","fifo"].includes(data.order))return {error:"Waitlist promotion expired. Open Clear waitlist again."}
+          if(s.partyStatus==="ended"||(data.order==="role"&&!s.rolePreferencesEnabled)){kv.put("fieldDraft",null);return {error:"Event settings changed. Open Clear waitlist again."}}
+          draft.waitlistOrder=data.order;draft.priority=promotionOrderLabel(data.order);draft.waitlisted=waitlistedGuests(s).length;draft.phase="input";draft.expires=Date.now()+DRAFT_TTL
+          kv.put("fieldDraft",draft);return draft
+        }
         if (op === "field_month") {
           if (draft.kind !== "date" || draft.phase !== "input" || !validMonth(data.month)) return { error: "Invalid calendar month." }
           draft.month = data.month; draft.expires = Date.now() + DRAFT_TTL; kv.put("fieldDraft",draft); return draft
@@ -424,6 +437,15 @@ export class EventWelcomeState {
               if (!part?.trim() || [...draft.parts,part].join("\n\n").length > WELCOME_LIMIT) return { ...draft,error:`Welcome text cannot exceed ${WELCOME_LIMIT.toLocaleString("en-US")} characters.` }
               draft.parts.push(part)
             }
+          } else if (draft.kind === "clear_waitlist") {
+            if(draft.phase==="order")return {...draft,error:"Choose the promotion order first."}
+            if(s.partyStatus==="ended"||!["role","fifo"].includes(draft.waitlistOrder)||(draft.waitlistOrder==="role"&&!s.rolePreferencesEnabled)){kv.put("fieldDraft",null);return {error:"Event settings changed. Open Clear waitlist again."}}
+            const waiting=waitlistedGuests(s,draft.waitlistOrder==="role"),rawCount=String(raw??"").trim(),count=/^all$/i.test(rawCount)?waiting.length:/^\d+$/.test(rawCount)?Number(rawCount):0
+            draft.waitlisted=waiting.length
+            if(!Number.isSafeInteger(count)||count<1||count>waiting.length){kv.put("fieldDraft",draft);return {...draft,error:waiting.length?`Enter a whole number from 1 to ${waiting.length}, or All.`:"The waitlist is now empty."}}
+            const selected=waiting.slice(0,count)
+            draft.value=count;draft.waitlistIds=selected.map(g=>g.id);draft.waitlistNames=selected.slice(0,12).map(g=>g.name)
+            draft.phase="review"
           } else if (draft.kind === "role_capacity") {
             const parsed=parseRoleCapacity(raw)
             if(parsed.error)return {...draft,error:parsed.error}
@@ -473,6 +495,15 @@ export class EventWelcomeState {
           let attendance,promotedGuests=[]
           if (draft.kind === "add") {
             const result = addGuest(s,draft.value); if(result.error) return result; attendance = result.attendance
+          } else if(draft.kind==="clear_waitlist"){
+            // A manual promotion overrides both capacity limits only for this batch.
+            // Re-check the exact head of the queue in the same transaction as the promotion.
+            const selected=waitlistedGuests(s,draft.waitlistOrder==="role").slice(0,draft.value)
+            if(s.partyStatus==="ended"||!["role","fifo"].includes(draft.waitlistOrder)||(draft.waitlistOrder==="role"&&!s.rolePreferencesEnabled)||JSON.stringify(selected.map(g=>g.id))!==JSON.stringify(draft.waitlistIds)){
+              kv.put("fieldDraft",null);return {error:"The event or waitlist has changed. Open Clear waitlist again to review the current queue."}
+            }
+            const now=new Date().toISOString()
+            for(const g of selected){g.waiting=false;g.confirmedAt=now;promotedGuests.push(g.name)}
           } else if (draft.kind === "role_capacity") {
             if(draft.value&&(!s.rolePreferencesEnabled||s.capacity===null))return {error:"Enable role preferences and set event capacity first."}
             s.roleCapacity=draft.value;promotedGuests=promoteWaiting(s)
@@ -488,7 +519,7 @@ export class EventWelcomeState {
           else if (draft.kind === "date") s.eventDate = draft.value
           else { if (draft.kind === "room" && s.room !== draft.value) s.roomReleased = false; s[draft.kind] = draft.value }
           kv.put("event", s); kv.put("fieldDraft", null)
-          return { saved: draft.kind, attendance, promotedGuests, ...publicState(s) }
+          return { saved: draft.kind, attendance, promotedGuests, ...(draft.kind==="clear_waitlist"?{promotionOrder:draft.waitlistOrder}:{}), ...publicState(s) }
         }
         return { error: "Unknown edit operation." }
       }
@@ -840,6 +871,7 @@ function eventSection(section) {
     )],
     guests: ["👥 Guests & check-in",keyboard(
       [eventButton("📋 Guest list & check-in","ew:guests:0")],
+      [eventButton("✅ Clear waitlist","ew:field:clear_waitlist")],
       [eventButton("📊 Preference breakdown","ew:preferences")],
       [eventButton("⚙️ Sexual position preferences","ew:role_options")],
       [eventButton("🤝 Volunteers","ew:volunteers")],
@@ -896,6 +928,23 @@ async function sendFieldDraft(send, chatId, draft) {
   if (!draft.phase) { await send(chatId, draft.error || "Edit expired. Open /event again.", eventMenu()); return true }
   let prompt, rows = []
   const button = (label, value) => ({text:label, callback_data:`ew:time:${draft.phase}:${value}:${draft.token}`})
+  if(draft.kind==="clear_waitlist"){
+    if(draft.phase==="order"){
+      prompt=`${draft.waitlisted} guest${draft.waitlisted===1?"":"s"} on the waitlist.\n\nHow should guests be selected for this promotion?`
+      rows.push([eventButton("🎯 By role preference",`ew:wo:role:${draft.token}`)],[eventButton("🕒 First come, first served",`ew:wo:fifo:${draft.token}`)])
+    }else if(draft.phase==="review"){
+      const more=draft.value-draft.waitlistNames.length
+      prompt=`Confirm ${draft.value} guest${draft.value===1?"":"s"} from the waitlist?\nOrder: ${draft.priority}\n\n${draft.waitlistNames.map(n=>"• "+n).join("\n")}${more?`\n…and ${more} more`:""}\n\nThis overrides total capacity and role capacity for these guests only. Your configured limits, waitlist priority and RSVP status remain unchanged.`
+      rows.push([eventButton("Confirm promotion",`ew:save_field:${draft.token}`)])
+    }else{
+      prompt=`${draft.waitlisted} guest${draft.waitlisted===1?"":"s"} on the waitlist.\nPriority: ${draft.priority}\n\nHow many would you like to confirm? Type a number or choose All. No guests will be removed.`
+      const counts=[1,2,3,5].filter(n=>n<=draft.waitlisted)
+      if(counts.length)rows.push(counts.map(n=>eventButton(String(n),`ew:wp:${n}:${draft.token}`)))
+      if(draft.waitlisted)rows.push([eventButton(`All (${draft.waitlisted})`,`ew:wp:all:${draft.token}`)])
+    }
+    rows.push([eventButton("Cancel",`ew:cancel_field:${draft.token}`)])
+    await send(chatId,(draft.error?`${draft.error}\n\n`:"")+prompt,{inline_keyboard:rows});return true
+  }
   if (draft.phase === "review") {
     const label = {title:"Event title",room:"Room",message:"Welcome text",pin:"Map pin",add:"Add guest",times:"Event times",date:"Event date",timezone:"Event time zone",capacity:"Capacity",contact:"Host contact",expectations:"Party expectations",volunteer_limit:"Total volunteer limit",volunteer_positions:"Volunteer positions",role_capacity:"Role capacity percentages"}[draft.kind]
     const value = draft.kind === "role_capacity" ? draft.value?(topOnlyMode(draft.value)?"100% Top guests; host spot reserved separately":`Top ${draft.value.top}% / Bottom ${draft.value.bottom}%`):"Off" : draft.kind === "volunteer_limit" ? draft.value??"Sum of position limits" : draft.kind === "volunteer_positions" ? draft.value.map(p=>p.name+" | "+p.limit).join("\n")||"(clear)" : draft.kind === "title" ? draft.value || "Welcome" : draft.kind === "pin" ? `${draft.value.lat}, ${draft.value.lon}` : draft.kind === "times" ? scheduleLabel(draft.value) : draft.kind === "date" ? displayDate(draft.value) : draft.kind === "room" ? draft.value || "TBD" : draft.value || "(clear)"
@@ -1033,6 +1082,7 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   if (nav.length) rows.push(nav)
   if(s.rolePreferencesEnabled&&s.partyStatus!=="ended")rows.push([eventButton("🐾 My preferences (Ruff)","ew:roles:host")])
   rows.push([eventButton("📊 Preference breakdown","ew:preferences")])
+  if(waitlistedGuests(s).length&&s.partyStatus!=="ended")rows.push([eventButton("✅ Clear waitlist","ew:field:clear_waitlist")])
   rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Add to Telegram group chat","ew:group")])
   rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}${s.rolePreferencesEnabled&&s.rolePriorityEnabled?" (Top → Vers → Bottom → other)":""}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${s.rolePreferencesEnabled?"\n   Preferences: "+roleLabel(hostRoles(s)):""}${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1,s.rolePreferencesEnabled)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
@@ -1129,8 +1179,12 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   }
   const check = /^ew:check:(\d+):([01])$/.exec(callback)
   if (check) { const result=await eventCall(env,"check_in",{id:Number(check[1]),value:check[2]==="1"}); if(result.error) await send(chatId,result.error); return sendGuestPage(env,send,chatId) }
-  const field = /^ew:field:(title|room|message|pin|add|times|date|capacity|contact|expectations|timezone|volunteer_limit|volunteer_positions|role_capacity)$/.exec(callback)
+  const field = /^ew:field:(title|room|message|pin|add|times|date|capacity|contact|expectations|timezone|volunteer_limit|volunteer_positions|role_capacity|clear_waitlist)$/.exec(callback)
   if (field) return sendFieldDraft(send, chatId, await eventCall(env,"field_start",{kind:field[1]}))
+  const waitlistOrder=/^ew:wo:(role|fifo):([a-f0-9-]{36})$/.exec(callback)
+  if(waitlistOrder){const draft=await eventCall(env,"field_waitlist_order",{token:waitlistOrder[2],order:waitlistOrder[1]});return sendFieldDraft(send,chatId,draft||{error:"Waitlist promotion expired. Open Clear waitlist again."})}
+  const waitlistPick=/^ew:wp:(\d{1,3}|all):([a-f0-9-]{36})$/.exec(callback)
+  if(waitlistPick){const draft=await eventCall(env,"field_get",{token:waitlistPick[2]});if(draft?.kind!=="clear_waitlist"||draft.phase!=="input"){await send(chatId,"Waitlist promotion expired. Open Clear waitlist again.");return true}return sendFieldDraft(send,chatId,await eventCall(env,"field_enter",{token:waitlistPick[2],phase:"input",value:waitlistPick[1]}))}
   const roleCapPick=/^ew:rcap:([a-f0-9-]{36}):(\d{1,3}):(\d{1,3})$/.exec(callback)
   if(roleCapPick){const draft=await eventCall(env,"field_get",{token:roleCapPick[1]});if(draft?.kind!=="role_capacity"||draft.phase!=="input"){await send(chatId,"Role capacity edit expired.");return true}return sendFieldDraft(send,chatId,await eventCall(env,"field_enter",{token:roleCapPick[1],value:roleCapPick[2]==="0"&&roleCapPick[3]==="0"?"-":roleCapPick[2]+" "+roleCapPick[3]}))}
   const datePick = /^ew:date:(\d{4}-\d{2}-\d{2}|clear):([a-f0-9-]{36})$/.exec(callback)
@@ -1161,6 +1215,12 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     const result = await eventCall(env,fieldAction[1] === "save_field" ? "field_save" : "field_cancel",{token:fieldAction[2]})
     if (!result || result.error) await send(chatId,result?.error || "Edit expired. Open /event again.")
     else if (result.canceled) await send(chatId,"Canceled. Published details are unchanged.",eventMenu())
+    else if(result.saved==="clear_waitlist"){
+      // Keep Telegram messages below its message-length limit, even for a large waitlist.
+      let heading=`✅ Promoted ${result.promotedGuests.length} from the waitlist.\nConfirmed attendees (including Ruff): ${result.confirmed}\nRemaining waitlist: ${result.waitlisted}\nCapacity: ${result.capacity??"No limit"} (unchanged)\nOrder: ${promotionOrderLabel(result.promotionOrder)}`,chunk=""
+      for(const name of result.promotedGuests){const line="• "+name+"\n";if(chunk.length+line.length>3000){await send(chatId,heading+"\n\n"+chunk);heading="Promoted guests (continued)";chunk=""}chunk+=line}
+      await send(chatId,heading+"\n\n"+chunk,keyboard([eventButton("Guest list","ew:guests:0"),eventButton("✅ Clear waitlist","ew:field:clear_waitlist")],[backButton()]))
+    }
     else if (result.saved === "add") { await send(chatId,result.attendance === "waitlisted" ? "Guest added to waitlist." : "Guest confirmed."); await sendGuestPage(env,send,chatId) }
     else if(result.saved==="role_capacity"){if(result.promotedGuests?.length)await send(chatId,"Promoted from waitlist: "+result.promotedGuests.join(", "));return handleEventCallback("ew:role_options",env,send,async()=>{},chatId,callbackId)}
     else if(result.saved==="capacity"&&result.promotedGuests?.length)await send(chatId,"Event capacity saved. Promoted from waitlist: "+result.promotedGuests.join(", "),eventMenu())
@@ -1291,6 +1351,10 @@ export async function handleEventCommand(message, env, send, chatId) {
       const parts = arg.split(/\s+/)
       if (parts.length !== 2 || !parts.every(Boolean)) { await send(chatId, "Use: /event_pin latitude longitude"); return true }
       result = await eventCall(env, "pin", { lat: Number(parts[0]), lon: Number(parts[1]) }); break
+    }
+    case "/event_clear_waitlist": {
+      const draft=await eventCall(env,"field_start",{kind:"clear_waitlist"})
+      return sendFieldDraft(send,chatId,arg&&draft.phase==="input"?await eventCall(env,"field_enter",{token:draft.token,value:arg}):draft)
     }
     case "/event_guests": return sendGuestPage(env, send, chatId)
     case "/event_preferences": return sendPreferenceBreakdown(env,send,chatId)

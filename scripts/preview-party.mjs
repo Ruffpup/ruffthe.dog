@@ -213,7 +213,16 @@ async function selfTest(){
   await call("/_preview/bot",{text:"/event_create gunge500 | Reused slug"})
   assert.match(messages.at(-1).text,/Reused slug/)
   assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
-  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records, dynamic event directory, permanent deletion and slug reuse.")
+  const tap=async label=>{const m=messages.at(-1),b=m.keyboard.flat().find(b=>b.text===label);assert.ok(b,`Missing button ${label}`);assert.equal((await call("/_preview/bot",{id:m.id,callback:b.callback_data})).status,200)}
+  menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:publish:3"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:publish_yes:3"})
+  await call("/_preview/bot",{text:"/event_capacity 1"});await tap("Save")
+  const thirdApi="/telegram/event-welcome/e3",firstWaiting=randomUUID(),secondWaiting=randomUUID()
+  for(const [name,receipt] of [["First waiting",firstWaiting],["Second waiting",secondWaiting]])assert.equal(JSON.parse((await call(thirdApi,{action:"rsvp",name,receipt})).text).attendance,"waitlisted")
+  await call("/_preview/bot",{text:"/event_guests"});await tap("✅ Clear waitlist");await tap("🕒 First come, first served");await tap("1");assert.match(messages.at(-1).text,/First waiting/);await tap("Confirm promotion")
+  assert.equal(JSON.parse((await call(thirdApi,{action:"attendance_status",receipt:firstWaiting})).text).attendance,"confirmed")
+  assert.equal(JSON.parse((await call(thirdApi,{action:"attendance_status",receipt:secondWaiting})).text).attendance,"waitlisted")
+  assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
+  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records, dynamic event directory, permanent deletion, slug reuse, and manual waitlist promotion.")
 }
 
 if(process.argv.includes("--self-test")) await selfTest()

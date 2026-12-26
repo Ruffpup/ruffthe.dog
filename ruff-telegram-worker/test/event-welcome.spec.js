@@ -1420,3 +1420,69 @@ describe("permanent event deletion",()=>{
     }finally{vi.unstubAllGlobals()}
   })
 })
+
+
+describe("owner manual waitlist promotion",()=>{
+  it("promotes the selected number at capacity in the configured role priority, preserving receipts and all limits",async()=>{
+    const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
+    const click=data=>handleEventCallback(data,env,send,answer,42,"cb")
+    const button=label=>send.mock.calls.at(-1)[2].inline_keyboard.flat().find(b=>b.text===label).callback_data
+    const set=async(kind,value)=>{const d=await eventCall(env,"field_start",{kind});await eventCall(env,"field_enter",{token:d.token,value});await eventCall(env,"field_save",{token:d.token})}
+    await set("capacity","1");await set("role_capacity","100 0");await eventCall(env,"role_priority_enabled",{value:true});await eventCall(env,"party_status",{value:"full"})
+    const guests=[]
+    for(const [name,rolePreferences] of [["Early Bottom",["Bottom"]],["Vers",["Vers"]],["Top first",["Top","Vers"]],["Top second",["Top"]],["Side",["Side"]]]){
+      const receipt=crypto.randomUUID();guests.push({name,receipt});expect((await eventCall(env,"rsvp",{name,rolePreferences,receipt})).attendance).toBe("waitlisted")
+    }
+    await click("ew:section:guests");await click(button("✅ Clear waitlist"))
+    expect(send.mock.calls.at(-1)[1]).toContain("5 guests on the waitlist")
+    await click(button("🎯 By role preference"))
+    await handleEventCommand("9",env,send,42);expect(send.mock.calls.at(-1)[1]).toContain("Enter a whole number from 1 to 5")
+    await click(button("2"));const preview=send.mock.calls.at(-1)[1];expect(preview).toContain("Top first");expect(preview).toContain("Top second");expect(preview).not.toContain("Early Bottom")
+    expect((await eventCall(env,"status")).confirmed).toBe(1)
+    const confirm=button("Confirm promotion");await click(confirm)
+    expect(send.mock.calls.at(-1)[1]).toContain("Promoted 2 from the waitlist")
+    expect((await eventCall(env,"status"))).toMatchObject({confirmed:3,waitlisted:3,capacity:1,partyStatus:"full",atCapacity:true})
+    expect((await eventCall(env,"owner"))).toMatchObject({roleCapacity:{top:100,bottom:0},rolePriorityEnabled:true})
+    expect((await eventCall(env,"attendance_status",{receipt:guests[2].receipt})).attendance).toBe("confirmed")
+    expect((await eventCall(env,"attendance_status",{receipt:guests[0].receipt})).attendance).toBe("waitlisted")
+    await click(confirm);expect((await eventCall(env,"status")).confirmed).toBe(3)
+    await click("ew:field:clear_waitlist");await click(button("🎯 By role preference"));await handleEventCommand("1",env,send,42);expect(send.mock.calls.at(-1)[1]).toContain("Vers");await click(button("Confirm promotion"))
+    await click("ew:field:clear_waitlist");await click(button("🕒 First come, first served"));await click(button("All (2)"));await click(button("Confirm promotion"))
+    expect((await eventCall(env,"status"))).toMatchObject({confirmed:6,waitlisted:0,capacity:1,partyStatus:"full"})
+    expect((await eventCall(env,"rsvp",{name:"New guest",receipt:crypto.randomUUID()})).attendance).toBe("waitlisted")
+    expect((await worker.fetch(request({action:"clear_waitlist",count:1}),env)).status).toBe(400)
+    expect((await eventCall(eventEnv(env,(await registryCall(env)).events[1]),"status")).confirmed).toBe(1)
+  })
+  it("uses signup order when preferences are disabled, rejects stale reviews, and leaves ended events unchanged",async()=>{
+    const {env}=harness();await eventCall(env,"party_status",{value:"full"});await eventCall(env,"role_priority_enabled",{value:true});await eventCall(env,"role_preferences_enabled",{value:false})
+    const first=crypto.randomUUID(),second=crypto.randomUUID()
+    await eventCall(env,"rsvp",{name:"First",receipt:first,rolePreferences:["Bottom"]});await eventCall(env,"rsvp",{name:"Second",receipt:second,rolePreferences:["Top"]})
+    const start=()=>eventCall(env,"field_start",{kind:"clear_waitlist"}),review=async()=>{const d=await start();expect(d.priority).toContain("First come, first served");return eventCall(env,"field_enter",{token:d.token,value:"1"})}
+    let draft=await review();expect(draft.waitlistNames).toEqual(["First"])
+    await eventCall(env,"field_cancel",{token:draft.token});expect((await eventCall(env,"status")).waitlisted).toBe(2)
+    draft=await review();await eventCall(env,"attendance_cancel",{receipt:first});expect(await eventCall(env,"field_save",{token:draft.token})).toHaveProperty("error")
+    expect((await eventCall(env,"attendance_status",{receipt:second})).attendance).toBe("waitlisted")
+    draft=await review();await eventCall(env,"party_status",{value:"ended"});expect(await eventCall(env,"field_save",{token:draft.token})).toHaveProperty("error");expect(await start()).toHaveProperty("error")
+    expect((await eventCall(env,"status"))).toMatchObject({confirmed:1,waitlisted:1,partyStatus:"ended"})
+  })
+})
+
+
+it("lets the owner choose either waitlist order per batch, independently of the automatic priority setting",async()=>{
+  const {env}=harness();await eventCall(env,"party_status",{value:"full"});await eventCall(env,"role_priority_enabled",{value:true})
+  const add=async(name,rolePreferences)=>eventCall(env,"rsvp",{name,rolePreferences,receipt:crypto.randomUUID()})
+  await add("First Bottom",["Bottom"]);await add("Second Bottom",["Bottom"]);await add("Third Top",["Top"]);await add("Fourth Vers",["Vers"])
+  const select=async order=>{const draft=await eventCall(env,"field_start",{kind:"clear_waitlist"});expect(draft.phase).toBe("order");expect((await eventCall(env,"field_enter",{token:draft.token,value:"1"})).phase).toBe("order");const ordered=await eventCall(env,"field_waitlist_order",{token:draft.token,order});expect(ordered.phase).toBe("input");return eventCall(env,"field_enter",{token:ordered.token,value:"1"})}
+  let draft=await select("fifo");expect(draft.waitlistNames).toEqual(["First Bottom"])
+  expect(await eventCall(env,"field_save",{token:draft.token})).toMatchObject({promotedGuests:["First Bottom"],promotionOrder:"fifo"})
+  expect((await eventCall(env,"owner")).rolePriorityEnabled).toBe(true)
+  await eventCall(env,"role_priority_enabled",{value:false})
+  draft=await select("role");expect(draft.waitlistNames).toEqual(["Third Top"])
+  expect(await eventCall(env,"field_save",{token:draft.token})).toMatchObject({promotedGuests:["Third Top"],promotionOrder:"role"})
+  expect((await eventCall(env,"owner")).rolePriorityEnabled).toBe(false)
+  draft=await select("role");expect(draft.waitlistNames).toEqual(["Fourth Vers"]);await add("New Top",["Top"])
+  expect(await eventCall(env,"field_save",{token:draft.token})).toHaveProperty("error")
+  draft=await select("role");await eventCall(env,"role_preferences_enabled",{value:false})
+  expect(await eventCall(env,"field_save",{token:draft.token})).toHaveProperty("error")
+  expect((await eventCall(env,"status"))).toMatchObject({confirmed:3,waitlisted:3})
+})

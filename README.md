@@ -318,3 +318,8 @@ The new canonical public directory and individual event links use `/ruffevents/`
 ### Permanently delete an event
 
 In the dedicated Telegram bot, open `/events`, select an event, then choose **Delete event** (or send `/event_delete` for the selected event). Confirm within five minutes. This permanently deletes the event's settings, RSVPs, visits, volunteer data, drafts and any archives for that event, revokes the currently connected bot-generated Telegram group invitation, and removes the event from the registry. It does not delete the Telegram group or remove members. A failed cleanup hides the page and reserves the slug until you retry from `/events`. A new event using the same slug or an old alias gets a new identity, so old receipts cannot access the new event. The old identity retains only a non-personal deletion marker to prevent stale requests restoring it. Other events and Ruff Beacon are unchanged.
+
+
+### Manually promote waitlisted guests
+
+In the Telegram Guests menu, use **Clear waitlist** (or `/event_clear_waitlist`). For events with role preferences enabled, choose role priority (Top → Vers → Bottom → other) or first come, first served for this batch. Non-role events use signup order automatically. Choose a count or All, review the selected guests, and confirm. The choice does not change the default automatic promotion order. This overrides the overall and role capacity limits for that batch only, including when the event is marked full. It does not change capacity settings, RSVP status, or later automatic promotion rules; other waitlisted guests remain waiting. If the reviewed order changes before confirmation, review it again. Ended events must be reopened before manual promotions.
