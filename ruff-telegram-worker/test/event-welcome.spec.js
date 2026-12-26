@@ -670,8 +670,10 @@ describe("independent event welcome", () => {
       "ew:section:location":["ew:start","ew:field:times","ew:field:date","ew:field:room","ew:field:pin"],
       "ew:section:guests":["ew:guests:0","ew:group","ew:field:add","ew:preferences"],
       "ew:controls":["ew:party:preparing","ew:party:open","ew:party:full","ew:party:ended","ew:rsvp:close","ew:field:capacity","ew:room_menu"],
-      "ew:section:admin":["ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times","ew:archive","ew:archives"]
+      "ew:section:admin":["ew:clear_guests","ew:clear_visits","ew:clear_location","ew:clear_times","ew:archive","ew:archives","ew:group_enable"]
     }
+    await handleEventCallback("ew:group",env,send,answer,42,"cb")
+    expect(send.mock.calls.at(-1)[2].inline_keyboard.flat().some(b=>b.callback_data==="ew:group_enable")).toBe(false)
     for (const [section,expected] of Object.entries(actions)) {
       expect(root.some(b=>b.callback_data===section)).toBe(true)
       await handleEventCallback(section,env,send,answer,42,"cb")

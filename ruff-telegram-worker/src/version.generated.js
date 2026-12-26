@@ -1,2 +1,2 @@
 export const WORKER_VERSION = "2.1.0";
-export const DEPLOYED_AT = "2026-12-26T00:25:01.770Z";
+export const DEPLOYED_AT = "2026-12-26T00:29:55.846Z";

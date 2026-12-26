@@ -660,6 +660,7 @@ function eventSection(section) {
       [eventButton("🗄️ Archive event","ew:archive")],
       [eventButton("⚠️ Clear all guests","ew:clear_guests"),eventButton("🧹 Clear visits","ew:clear_visits")],
       [eventButton("🧹 Clear location","ew:clear_location"),eventButton("🧹 Clear times","ew:clear_times")],
+      [eventButton("⚙️ Repair Telegram group connection","ew:group_enable")],
       [backButton()]
     )]
   }
@@ -753,7 +754,7 @@ async function sendGroupPage(env,send,chatId,requestedPage=0) {
   }
   if(pages>1){lines.push(`Page ${page+1} of ${pages}`); const nav=[];if(page>0)nav.push(eventButton("Previous",`ew:group:${page-1}`));if(page+1<pages)nav.push(eventButton("Next",`ew:group:${page+1}`));rows.push(nav)}
   if(!s.groupChat)rows.push([eventButton("🔗 Connect Telegram group","ew:group_picker")])
-  rows.push([eventButton("⚙️ Enable join requests","ew:group_enable")],[eventButton("👥 Guests menu","ew:section:guests"),backButton()])
+  rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId,lines.join("\n\n"),keyboard(...rows));return true
 }
 
@@ -833,7 +834,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   if(callback === "ew:group_enable") {
     const credentials=partyCredentials(env)
     if(!credentials){await send(chatId,"Dedicated party bot credentials are not configured.");return true}
-    try{await createTelegram(credentials).enablePartyJoinRequests();await send(chatId,"✅ Join-request updates enabled. Add this bot as a group administrator with invite permissions, then select Connect Telegram group.",keyboard([eventButton("🔗 Connect Telegram group","ew:group_picker")]))}
+    try{await createTelegram(credentials).enablePartyJoinRequests();const s=await eventCall(env,"owner");await send(chatId,s.groupChat ? "✅ Telegram join-request updates refreshed. Your existing group connection and guest approvals are unchanged." : "✅ Join-request updates enabled. Add this bot as a group administrator with invite permissions, then select Connect Telegram group.",s.groupChat ? keyboard([eventButton("👥 Group requests","ew:group")],backButton()) : keyboard([eventButton("🔗 Connect Telegram group","ew:group_picker")],backButton()))}
     catch{await send(chatId,"Could not enable Telegram join-request updates. Try again later.")}
     return true
   }

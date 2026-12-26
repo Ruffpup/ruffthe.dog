@@ -160,9 +160,10 @@ The welcome page prominently asks guests to bookmark it and return on the event 
 ### Private Telegram attendee group
 
 Create a private Telegram group and add the dedicated Ruff Party bot as an
-administrator with permission to invite users. Open `/event_group` in the
-bot's private chat and click **Enable join requests** once to subscribe the
-existing webhook to join requests without changing credentials. Select
+administrator with permission to invite users. If join requests have not
+already been enabled, open Admin & archive in the bot's private chat and tap
+**Repair Telegram group connection** to subscribe the webhook to join requests
+without changing credentials. Open `/event_group` and select
 **Connect Telegram group**, then use Telegram's group picker to choose the
 private group you created with the bot already added. This works without a
 group message. The older `/event_connect` command in the actual group as
