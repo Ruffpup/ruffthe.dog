@@ -323,3 +323,8 @@ In the dedicated Telegram bot, open `/events`, select an event, then choose **De
 ### Manually promote waitlisted guests
 
 In the Telegram Guests menu, use **Clear waitlist** (or `/event_clear_waitlist`). For events with role preferences enabled, choose role priority (Top → Vers → Bottom → other) or first come, first served for this batch. Non-role events use signup order automatically. Choose a count or All, review the selected guests, and confirm. The choice does not change the default automatic promotion order. This overrides the overall and role capacity limits for that batch only, including when the event is marked full. It does not change capacity settings, RSVP status, or later automatic promotion rules; other waitlisted guests remain waiting. If the reviewed order changes before confirmation, review it again. Ended events must be reopened before manual promotions.
+
+
+### Waitlist promotion notifications
+
+Manual promotions and automatic promotions caused by cancellations, RSVP edits, capacity changes, preference changes, or reopening the event identify promoted guests in owner-only Telegram reports. A **Message @username** link opens their Telegram conversation so the host can notify them; it does not send a message automatically. Guests without a provided username have no contact button. The event page clearly identifies unconfirmed waitlisted RSVPs, reminds guests to bookmark and check back in the same browser, and displays confirmation when their status changes. Promotion contact details are never returned to public visitors.

@@ -138,6 +138,8 @@ function renderAttendance() {
   showText("editing-guest",editing?`Editing RSVP for ${records.find(r=>r.receipt===editingReceipt)?.name||"guest"}`:"");
   showText("rsvp-availability", closed ? "RSVPs are closed." : full ? "This browser has reached its registration limit. Contact the host for assistance." : latest.atCapacity ? "The party is at capacity. You can join the waitlist and check back for an opening." : "");
   $("registration-manager").hidden = !registered;
+  // Guard the new element during rollout if an older HTML template is cached.
+  if($("waitlist-help"))showText("waitlist-help",records.some(r=>r.attendance==="waitlisted")&&latest.partyStatus!=="ended"?"Waitlisted guests are not yet confirmed. Bookmark this page and check back regularly, especially on the day of the event, using this same browser. Please wait until your RSVP says Confirmed before attending.":"");
   $("register-another").hidden = closed || full || addingGuest || editing;
   $("register-another").disabled = busy || refreshing;
   $("cancel-all-rsvps").hidden = records.length < 2;
@@ -273,7 +275,9 @@ async function refresh() {
       const result = await request({action:"attendance_group_status",receipts:keys});
       if (!Array.isArray(result.attendanceRecords) || result.attendanceRecords.length !== keys.length ||
           result.attendanceRecords.some(record=>!record || !["none","confirmed","waitlisted"].includes(record.attendance) || (record.attendance !== "none" && typeof record.name !== "string"))) throw new Error("Unable to verify registrations.");
+      const pastWaiting=new Set(records.filter(r=>r.attendance==="waitlisted").map(r=>r.receipt));
       records = result.attendanceRecords.flatMap((record,i)=>record.attendance === "none" ? [] : [{...record,receipt:keys[i]}]);
+      if(records.some(r=>r.attendance==="confirmed"&&pastWaiting.has(r.receipt))){$("rsvp-status").textContent=records.filter(r=>r.attendance==="confirmed"&&pastWaiting.has(r.receipt)).map(r=>r.name).join(", ")+" — now confirmed!";}
       updateReceipts([],keys.filter((_,i)=>result.attendanceRecords[i].attendance === "none"));
       render(result);
     } else {
@@ -324,7 +328,7 @@ $("rsvp-form").addEventListener("submit", async event => {
       $("rsvp-status").textContent = "Ruff is already included as host.";
     } else if (["confirmed","waitlisted"].includes(result.attendance)) {
       records.push({receipt,name,attendance:result.attendance});
-      $("rsvp-status").textContent = result.attendance === "confirmed" ? `${name} is confirmed!` : `${name} is on the waitlist.`;
+      $("rsvp-status").textContent = result.attendance === "confirmed" ? `${name} is confirmed!` : `${name} is on the waitlist, not yet confirmed. Bookmark this page and check back regularly for updates.`;
     } else throw new Error("Unable to verify the new registration.");
     addingGuest = false;
     render(result);

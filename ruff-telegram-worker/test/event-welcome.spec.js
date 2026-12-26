@@ -393,13 +393,15 @@ describe("independent event welcome", () => {
       const canceled=await (await post({action:"attendance_cancel",receipt:receipts[0]})).json()
       await Promise.all(pending)
       expect(canceled).toMatchObject({attendance:"none",confirmed:3})
-      for (const field of ["canceledGuests","promotedGuests","roleSummary","waitlisted"]) expect(canceled).not.toHaveProperty(field)
+      for (const field of ["canceledGuests","promotedGuests","promotedContacts","roleSummary","waitlisted"]) expect(canceled).not.toHaveProperty(field)
       expect(fetchMock).toHaveBeenCalledTimes(1)
       const [url,init]=fetchMock.mock.calls[0], msg=JSON.parse(init.body)
       expect(url).toContain("botparty-token/sendMessage")
       expect(msg.chat_id).toBe(42)
       for (const fragment of ["RSVP canceled","First (@guest0) - Cancelled (previously confirmed)","Promoted from waitlist:","Third","Confirmed attendees (including Ruff): 3","Waitlisted: 1","Vers: 2"]) expect(msg.text).toContain(fragment)
       expect(msg.reply_markup.inline_keyboard[0][0].callback_data).toBe("ew:guests:0")
+      expect(msg.reply_markup.inline_keyboard.flat()).toContainEqual({text:"💬 Message @guest2",url:"https://t.me/guest2"})
+      expect(JSON.stringify(canceled)).not.toContain("@guest2")
       await post({action:"attendance_cancel",receipt:receipts[0]})
       await post({action:"attendance_group_cancel",receipts:[crypto.randomUUID()]})
       await Promise.all(pending); expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -1431,7 +1433,7 @@ describe("owner manual waitlist promotion",()=>{
     await set("capacity","1");await set("role_capacity","100 0");await eventCall(env,"role_priority_enabled",{value:true});await eventCall(env,"party_status",{value:"full"})
     const guests=[]
     for(const [name,rolePreferences] of [["Early Bottom",["Bottom"]],["Vers",["Vers"]],["Top first",["Top","Vers"]],["Top second",["Top"]],["Side",["Side"]]]){
-      const receipt=crypto.randomUUID();guests.push({name,receipt});expect((await eventCall(env,"rsvp",{name,rolePreferences,receipt})).attendance).toBe("waitlisted")
+      const receipt=crypto.randomUUID();guests.push({name,receipt});expect((await eventCall(env,"rsvp",{name,rolePreferences,receipt,...(name==="Top first"?{telegram:"@contactfirst"}:{})})).attendance).toBe("waitlisted")
     }
     await click("ew:section:guests");await click(button("✅ Clear waitlist"))
     expect(send.mock.calls.at(-1)[1]).toContain("5 guests on the waitlist")
@@ -1441,6 +1443,9 @@ describe("owner manual waitlist promotion",()=>{
     expect((await eventCall(env,"status")).confirmed).toBe(1)
     const confirm=button("Confirm promotion");await click(confirm)
     expect(send.mock.calls.at(-1)[1]).toContain("Promoted 2 from the waitlist")
+    expect(send.mock.calls.at(-1)[1]).toContain("Top first (@contactfirst) - Confirmed")
+    expect(send.mock.calls.at(-1)[1]).toContain("Top second (Telegram not provided) - Confirmed")
+    expect(send.mock.calls.at(-1)[2].inline_keyboard.flat().filter(b=>b.url)).toEqual([{text:"💬 Message @contactfirst",url:"https://t.me/contactfirst"}])
     expect((await eventCall(env,"status"))).toMatchObject({confirmed:3,waitlisted:3,capacity:1,partyStatus:"full",atCapacity:true})
     expect((await eventCall(env,"owner"))).toMatchObject({roleCapacity:{top:100,bottom:0},rolePriorityEnabled:true})
     expect((await eventCall(env,"attendance_status",{receipt:guests[2].receipt})).attendance).toBe("confirmed")
@@ -1485,4 +1490,36 @@ it("lets the owner choose either waitlist order per batch, independently of the 
   draft=await select("role");await eventCall(env,"role_preferences_enabled",{value:false})
   expect(await eventCall(env,"field_save",{token:draft.token})).toHaveProperty("error")
   expect((await eventCall(env,"status"))).toMatchObject({confirmed:3,waitlisted:3})
+})
+
+
+it("notifies the owner with a private Telegram contact button when a public RSVP edit frees a role slot",async()=>{
+  const {env}=harness();configureParty(env);const fetchMock=vi.fn(async()=>Response.json({ok:true}));vi.stubGlobal("fetch",fetchMock)
+  const set=async(kind,value)=>{const d=await eventCall(env,"field_start",{kind});await eventCall(env,"field_enter",{token:d.token,value});await eventCall(env,"field_save",{token:d.token})}
+  try{
+    await set("capacity","4");await set("role_capacity","50 50")
+    const editor=crypto.randomUUID(),waiting=crypto.randomUUID()
+    await eventCall(env,"rsvp",{name:"Editor",receipt:editor,rolePreferences:["Bottom"]})
+    await eventCall(env,"rsvp",{name:"Top guest",receipt:crypto.randomUUID(),rolePreferences:["Top"]})
+    expect((await eventCall(env,"rsvp",{name:"Waiting guest",receipt:waiting,telegram:"@waiting_guest",rolePreferences:["Bottom"]})).attendance).toBe("waitlisted")
+    const result=await(await worker.fetch(request({action:"attendance_edit",receipt:editor,name:"Editor",rolePreferences:["Top"]}),env)).json()
+    expect(result.confirmed).toBe(4);expect(result).not.toHaveProperty("promotedContacts");expect(JSON.stringify(result)).not.toContain("waiting_guest")
+    const msg=JSON.parse(fetchMock.mock.calls.at(-1)[1].body)
+    expect(msg.chat_id).toBe(42);expect(msg.text).toContain("Waiting guest (@waiting_guest) - Confirmed")
+    expect(msg.reply_markup.inline_keyboard.flat()).toContainEqual({text:"💬 Message @waiting_guest",url:"https://t.me/waiting_guest"})
+    expect((await eventCall(env,"attendance_status",{receipt:waiting})).attendance).toBe("confirmed")
+  }finally{vi.unstubAllGlobals()}
+})
+
+it("includes promotion contact buttons after the host reopens a full event and removes a confirmed guest",async()=>{
+  const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{}),click=data=>handleEventCallback(data,env,send,answer,42,"cb")
+  const draft=await eventCall(env,"field_start",{kind:"capacity"});await eventCall(env,"field_enter",{token:draft.token,value:"2"});await eventCall(env,"field_save",{token:draft.token})
+  await eventCall(env,"party_status",{value:"full"})
+  await eventCall(env,"rsvp",{name:"First waiting",receipt:crypto.randomUUID(),telegram:"@firstwaiting"})
+  await eventCall(env,"rsvp",{name:"Second waiting",receipt:crypto.randomUUID(),telegram:"@secondwaiting"})
+  await click("ew:party:open")
+  expect(send.mock.calls.some(c=>c[2]?.inline_keyboard?.flat().some(b=>b.url==="https://t.me/firstwaiting"))).toBe(true)
+  send.mockClear();await click("ew:remove:1");const confirm=send.mock.calls.at(-1)[2].inline_keyboard[0][0].callback_data;await click(confirm)
+  expect(send.mock.calls.some(c=>c[2]?.inline_keyboard?.flat().some(b=>b.url==="https://t.me/secondwaiting"))).toBe(true)
+  expect((await eventCall(env,"status"))).toMatchObject({confirmed:2,waitlisted:0})
 })

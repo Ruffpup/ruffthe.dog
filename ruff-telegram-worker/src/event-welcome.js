@@ -103,6 +103,11 @@ function promoteWaiting(s) {
   }
   return promoted
 }
+// Promotion contact details are owner-only and are never included in visitorState.
+function promotionDetails(s,promotedGuests){
+  const contacts=new Map(confirmedGuests(s).map(g=>[g.name,g.telegram||""]))
+  return {promotedGuests,promotedContacts:promotedGuests.map(name=>({name,telegram:contacts.get(name)||""}))}
+}
 function cancelGuests(s, guests) {
   const canceledGuests = guests.filter(Boolean).map(g=>({name:g.name,telegram:g.telegram,waiting:Boolean(g.waiting),groupApproved:g.groupRequest?.status === "approved",...(volunteerIds(g).length?{volunteerNames:volunteerNames(s,g)}:{})}))
   if (!canceledGuests.length) return {}
@@ -110,7 +115,7 @@ function cancelGuests(s, guests) {
   s.guests = s.guests.filter(g=>!removeIds.has(g.id))
   s.metrics.guestCanceled+=canceledGuests.length
   const promotedGuests = promoteWaiting(s)
-  return {canceledGuests,promotedGuests,roleSummary:roleSummary(s)}
+  return {canceledGuests,...promotionDetails(s,promotedGuests),roleSummary:roleSummary(s)}
 }
 function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, publicRequest = false, rolePreferences = [], volunteerPositions = []) {
   if (isHost({name,telegram})) return { attendance: "host" }
@@ -187,7 +192,7 @@ export class EventWelcomeState {
       if (op === "summary") return summaryState(s)
       if(op==="directory_listing"){if(typeof data.value!=="boolean")return {error:"Invalid setting."};s.listed=data.value;kv.put("event",s);return publicState(s)}
       if(op==="volunteer_enabled"){if(typeof data.value!=="boolean"||(data.value&&!s.volunteerPositions.length))return {error:"Configure volunteer positions before enabling signup."};s.volunteerEnabled=data.value;kv.put("event",s);return publicState(s)}
-      if(op==="role_preferences_enabled"){if(typeof data.value!=="boolean")return {error:"Invalid setting."};s.rolePreferencesEnabled=data.value;if(!data.value)kv.delete("roleDraft");const promotedGuests=promoteWaiting(s);kv.put("event",s);return {...publicState(s),promotedGuests}}
+      if(op==="role_preferences_enabled"){if(typeof data.value!=="boolean")return {error:"Invalid setting."};s.rolePreferencesEnabled=data.value;if(!data.value)kv.delete("roleDraft");const promotedGuests=promoteWaiting(s);kv.put("event",s);return {...publicState(s),...promotionDetails(s,promotedGuests)}}
       if(op==="role_priority_enabled"){
         if(typeof data.value!=="boolean"||!s.rolePreferencesEnabled)return {error:"Enable role preferences first."}
         s.rolePriorityEnabled=data.value;kv.put("event",s);return {enabled:s.rolePriorityEnabled}
@@ -223,7 +228,7 @@ export class EventWelcomeState {
           else if(draft.roles.length)g.rolePreferences=draft.roles
           else delete g.rolePreferences
           const promotedGuests=promoteWaiting(s);kv.put("event",s);kv.delete("roleDraft")
-          return {saved:true,target:draft.target,name:g?.name||"Ruff (host)",roles:draft.roles,roleSummary:roleSummary(s),promotedGuests}
+          return {saved:true,target:draft.target,name:g?.name||"Ruff (host)",roles:draft.roles,roleSummary:roleSummary(s),...publicState(s),...promotionDetails(s,promotedGuests)}
         }
         return {error:"Unknown preference action."}
       }
@@ -252,7 +257,7 @@ export class EventWelcomeState {
           if(JSON.stringify(previous.rolePreferences)!==JSON.stringify(roles))promotedGuests=promoteWaiting(s)
           kv.put("event",s)
         }
-        return {...publicState(s),roomAccess:!g.waiting,attendanceRecords:[{name:g.name,attendance:g.waiting?"waitlisted":"confirmed",...groupGuestStatus(s,g),...(volunteerIds(g).length?{volunteerNames:volunteerNames(s,g)}:{})}],...(changed?{editedGuest:{name,telegram,rolePreferences:roles,volunteerNames:volunteerNames(s,g),previous,previousGroup},roleSummary:roleSummary(s),promotedGuests}:{})}
+        return {...publicState(s),roomAccess:!g.waiting,attendanceRecords:[{name:g.name,attendance:g.waiting?"waitlisted":"confirmed",...groupGuestStatus(s,g),...(volunteerIds(g).length?{volunteerNames:volunteerNames(s,g)}:{})}],...(changed?{editedGuest:{name,telegram,rolePreferences:roles,volunteerNames:volunteerNames(s,g),previous,previousGroup},roleSummary:roleSummary(s),...promotionDetails(s,promotedGuests)}:{})}
       }
       if (op === "group_picker_start") {
         if (s.groupChat) return {error:"An event group is already connected."}
@@ -340,8 +345,8 @@ export class EventWelcomeState {
         if (!Object.hasOwn(partyStatuses,data.value)) return {error:"Unknown party status."}
         s.partyStatus = data.value
         if (data.value === "ended") { s.rsvpOpen = false; s.roomReleased = false }
-        if (data.value !== "ended") promoteWaiting(s)
-        kv.put("event",s); return publicState(s)
+        const promotedGuests=data.value!=="ended"?promoteWaiting(s):[]
+        kv.put("event",s); return {...publicState(s),...promotionDetails(s,promotedGuests)}
       }
       if (op === "rsvp_open") {
         if (typeof data.value !== "boolean" || (data.value && s.partyStatus === "ended")) return {error:"Change the party status before reopening RSVPs."}
@@ -519,7 +524,7 @@ export class EventWelcomeState {
           else if (draft.kind === "date") s.eventDate = draft.value
           else { if (draft.kind === "room" && s.room !== draft.value) s.roomReleased = false; s[draft.kind] = draft.value }
           kv.put("event", s); kv.put("fieldDraft", null)
-          return { saved: draft.kind, attendance, promotedGuests, ...(draft.kind==="clear_waitlist"?{promotionOrder:draft.waitlistOrder}:{}), ...publicState(s) }
+          return { saved: draft.kind, attendance, ...promotionDetails(s,promotedGuests), ...(draft.kind==="clear_waitlist"?{promotionOrder:draft.waitlistOrder}:{}), ...publicState(s) }
         }
         return { error: "Unknown edit operation." }
       }
@@ -536,12 +541,13 @@ export class EventWelcomeState {
         if (!action || action.token !== data.token || action.expires <= Date.now()) return { error: "That confirmation has expired or was already used. Open /event again." }
         kv.put("adminAction", null)
         if (op === "admin_cancel") return { canceled: true }
+        let promotedGuests=[]
         if (action.kind === "remove") {
           const guest = attendingGuests(s).find(g => g.id === action.id)
           if (!guest) return { error: "That guest has already been removed." }
           s.guests = s.guests.filter(g => g.id !== action.id)
           s.metrics.ownerRemoved++
-          promoteWaiting(s)
+          promotedGuests=promoteWaiting(s)
         } else if (action.kind === "clear_guests") {
           if (s.nextGuest !== action.nextGuest || attendingGuests(s).length !== action.guestCount) return { error: "The guest list has changed. Review it and request a new confirmation." }
           s.metrics.ownerRemoved+=attendingGuests(s).length
@@ -565,7 +571,7 @@ export class EventWelcomeState {
           Object.assign(s,empty(),{nextGuest:s.nextGuest,rsvpOpen:false,calendarUid:crypto.randomUUID()})
         } else return { error: "Unknown event action." }
         kv.put("event", s)
-        return { completed: action.kind, ...publicState(s) }
+        return { completed: action.kind, ...publicState(s),...promotionDetails(s,promotedGuests) }
       }
       if (op.startsWith("draft_")) {
         let draft = kv.get("locationDraft")
@@ -648,7 +654,7 @@ export class EventWelcomeState {
       } else if (op === "remove") {
         if (!s.guests.some(g => g.id === data.id)) return { error: "Guest not found." }
         s.guests = s.guests.filter(g => g.id !== data.id)
-        promoteWaiting(s)
+        const promotedGuests=promoteWaiting(s);kv.put("event",s);return {...publicState(s),...promotionDetails(s,promotedGuests)}
       } else return { error: "Unknown operation." }
       kv.put("event", s)
       return publicState(s)
@@ -704,6 +710,24 @@ async function notifyNewRsvp(env,result) {
   }
 }
 
+const promotionContacts=result=>result.promotedContacts||[]
+const promotionContactLine=g=>`${g.name} (${g.telegram||"Telegram not provided"}) - Confirmed`
+function promotionContactRows(guests){
+  return guests.flatMap(g=>{
+    const username=typeof g.telegram==="string"&&/^@?[A-Za-z0-9_]{1,32}$/.test(g.telegram)?g.telegram.replace(/^@/,""):null
+    return username?[[{text:`💬 Message @${username}`,url:`https://t.me/${username}`}]]:[]
+  })
+}
+const promotionSummaryLines=result=>promotionContacts(result).length<=10?promotionContacts(result).map(promotionContactLine):[`${promotionContacts(result).length} guests confirmed; see the separate promotion report for contact buttons.`]
+async function sendPromotionReport(send,chatId,result){
+  const guests=promotionContacts(result)
+  if(!guests.length)return
+  const heading=[`✅ Promoted ${guests.length} from the waitlist.`,result.title?`Event: ${result.title}`:"",`Confirmed attendees (including Ruff): ${result.confirmed}`,`Remaining waitlist: ${result.waitlisted}`,...(result.promotionOrder?[`Capacity: ${result.capacity??"No limit"} (unchanged)`,`Order: ${promotionOrderLabel(result.promotionOrder)}`]:[])].filter(Boolean).join("\n")
+  for(let i=0;i<guests.length;i+=10){
+    const batch=guests.slice(i,i+10)
+    await send(chatId,`${heading}${guests.length>10?`\nGuests ${i+1}-${i+batch.length} of ${guests.length}`:""}\n\n${batch.map(promotionContactLine).join("\n")}\n\nUse the Message buttons to notify guests who provided Telegram handles. Guests without a handle should check the event page.`,{inline_keyboard:[...promotionContactRows(batch),[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}],...(result.promotionOrder&&result.waitlisted?[ [{text:"✅ Clear waitlist",callback_data:"ew:field:clear_waitlist"}] ]:[])]})
+  }
+}
 async function notifyCancellation(env,result) {
   const credentials = partyCredentials(env)
   if (!credentials || !result.canceledGuests?.length) return
@@ -719,7 +743,7 @@ async function notifyCancellation(env,result) {
       ...result.crewStatus.remaining.map(g=>`Crew guest #${g.number}: ${g.name} - ${g.waiting ? "Still waitlisted" : "Still coming (confirmed)"}`)
     ] : []),
     ...(result.volunteers.positions.length?["",volunteerSummary(result.volunteers)]:[]),
-    ...(result.promotedGuests?.length ? ["","⬆️ Promoted from waitlist:",...result.promotedGuests] : []),
+    ...(result.promotedGuests?.length ? ["","⬆️ Promoted from waitlist:",...promotionSummaryLines(result)] : []),
     "",
     `Confirmed attendees (including Ruff): ${result.confirmed}`,
     `Waitlisted: ${result.waitlisted}`,
@@ -741,8 +765,10 @@ async function notifyCancellation(env,result) {
   pages.push(page)
   try {
     const telegram = createTelegram(credentials)
-    for (const message of pages) await telegram.sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,
-      scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}]]}),
+    const notify=(chat,message,markup)=>telegram.sendMessage(chat,message,scopeKeyboard(env,markup),undefined,{link_preview_options:{is_disabled:true}})
+    if(promotionContacts(result).length>10)await sendPromotionReport(notify,credentials.TELEGRAM_ALLOWED_CHAT_ID,result)
+    for (const [index,message] of pages.entries()) await telegram.sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,
+      scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}],...((index===pages.length-1&&promotionContacts(result).length<=10)?promotionContactRows(promotionContacts(result)):[])]}),
       undefined,{link_preview_options:{is_disabled:true}})
   } catch {
     console.warn("Ruff Events cancellation notification failed")
@@ -752,8 +778,12 @@ async function notifyCancellation(env,result) {
 async function notifyEditedRsvp(env,result){
   const credentials=partyCredentials(env),g=result.editedGuest
   if(!credentials||!g)return
-  const message=["✏️ Ruff Events - RSVP updated",`Event: ${result.title}`,`Guest: ${g.name}${g.name!==g.previous.name?` (previously ${g.previous.name})`:""}`,`Telegram: ${g.telegram||"Not provided"}${g.previous.telegram!==g.telegram?` (previously ${g.previous.telegram||"not provided"})`:""}`,...(result.rolePreferencesEnabled?[`Role preferences: ${g.rolePreferences.join(", ")||"Not provided"}`]:[]),...(result.volunteers.positions.length?[`Volunteer positions: ${g.volunteerNames.join(", ")||"None"}`,volunteerSummary(result.volunteers)]:[]),...(result.promotedGuests?.length?["Promoted from waitlist: "+result.promotedGuests.join(", ")]:[]),...(g.previousGroup?[`Previous Telegram group status: ${g.previousGroup}. Review old membership or pending request manually.`]:[]),"",`Confirmed attendees (including Ruff): ${result.confirmed}`,`Waitlisted: ${result.waitlisted}`,...(result.rolePreferencesEnabled?["",`Confirmed attendee preference totals (${result.confirmed}, including Ruff)`,result.roleSummary.confirmed,...(result.roleSummary.capacity?["",result.roleSummary.capacity]:[]),...(result.waitlisted?["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted]:[])]:[])].join("\n")
-  try{await createTelegram(credentials).sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"}]]}),undefined,{link_preview_options:{is_disabled:true}})}catch{console.warn("Ruff Events RSVP edit notification failed")}
+  const message=["✏️ Ruff Events - RSVP updated",`Event: ${result.title}`,`Guest: ${g.name}${g.name!==g.previous.name?` (previously ${g.previous.name})`:""}`,`Telegram: ${g.telegram||"Not provided"}${g.previous.telegram!==g.telegram?` (previously ${g.previous.telegram||"not provided"})`:""}`,...(result.rolePreferencesEnabled?[`Role preferences: ${g.rolePreferences.join(", ")||"Not provided"}`]:[]),...(result.volunteers.positions.length?[`Volunteer positions: ${g.volunteerNames.join(", ")||"None"}`,volunteerSummary(result.volunteers)]:[]),...(result.promotedGuests?.length?["Promoted from waitlist:",...promotionSummaryLines(result)]:[]),...(g.previousGroup?[`Previous Telegram group status: ${g.previousGroup}. Review old membership or pending request manually.`]:[]),"",`Confirmed attendees (including Ruff): ${result.confirmed}`,`Waitlisted: ${result.waitlisted}`,...(result.rolePreferencesEnabled?["",`Confirmed attendee preference totals (${result.confirmed}, including Ruff)`,result.roleSummary.confirmed,...(result.roleSummary.capacity?["",result.roleSummary.capacity]:[]),...(result.waitlisted?["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted]:[])]:[])].join("\n")
+  try{
+    const telegram=createTelegram(credentials),notify=(chat,message,markup)=>telegram.sendMessage(chat,message,scopeKeyboard(env,markup),undefined,{link_preview_options:{is_disabled:true}})
+    if(promotionContacts(result).length>10)await sendPromotionReport(notify,credentials.TELEGRAM_ALLOWED_CHAT_ID,result)
+    await notify(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"}],...(promotionContacts(result).length<=10?promotionContactRows(promotionContacts(result)):[])]})
+  }catch{console.warn("Ruff Events RSVP edit notification failed")}
 }
 
 export async function publicEvent(request, env, ctx) {
@@ -1146,7 +1176,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   const volPage=/^ew:vol_roster:(\d+)$/.exec(callback)
   if(volPage)return sendVolunteerRoster(env,send,chatId,Number(volPage[1]))
   if(callback==="ew:role_options"||callback==="ew:role_options:on"||callback==="ew:role_options:off"||callback==="ew:role_priority:on"||callback==="ew:role_priority:off"){
-    if(callback.startsWith("ew:role_options:")){const result=await eventCall(env,"role_preferences_enabled",{value:callback.endsWith(":on")});if(result.promotedGuests?.length)await send(chatId,"Promoted from waitlist: "+result.promotedGuests.join(", "))}
+    if(callback.startsWith("ew:role_options:")){const result=await eventCall(env,"role_preferences_enabled",{value:callback.endsWith(":on")});await sendPromotionReport(send,chatId,result)}
     if(callback.startsWith("ew:role_priority:")){const result=await eventCall(env,"role_priority_enabled",{value:callback.endsWith(":on")});if(result.error)await send(chatId,result.error)}
     const s=await eventCall(env,"owner")
     await send(chatId,`Sexual position preferences (Top, Bottom, Vers and Side): ${s.rolePreferencesEnabled?"ON":"OFF"} for this event. Existing preferences are retained when turned off.${s.rolePreferencesEnabled?"\n\nYour preferences: "+roleLabel(hostRoles(s))+"\nWaitlist priority: "+(s.rolePriorityEnabled?"Top → Vers → Bottom → other":"Signup order")+"\n\n"+capacityText(s):""}\n\nPriority only affects future promotions. Confirmed guests keep their places.`,keyboard(
@@ -1162,7 +1192,8 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   if(roleAction){
     const action={c:"clear",s:"save",x:"cancel"}[roleAction[1]],result=await eventCall(env,"role_edit_"+action,{token:roleAction[2]})
     if(action==="clear"||result.error)return sendRoleEditor(send,chatId,result)
-    await send(chatId,result.canceled?"Preference edit canceled. No changes made.":`Preferences saved for ${result.name}: ${roleLabel(result.roles)}\n\nConfirmed preference totals (including Ruff):\n${result.roleSummary.confirmed}${result.roleSummary.capacity?"\n\n"+result.roleSummary.capacity:""}${result.promotedGuests?.length?"\n\nPromoted from waitlist: "+result.promotedGuests.join(", "):""}`,keyboard([eventButton("Preference breakdown","ew:preferences"),eventButton("Guest list","ew:guests:0")],[backButton()]))
+    await sendPromotionReport(send,chatId,result)
+    await send(chatId,result.canceled?"Preference edit canceled. No changes made.":`Preferences saved for ${result.name}: ${roleLabel(result.roles)}\n\nConfirmed preference totals (including Ruff):\n${result.roleSummary.confirmed}${result.roleSummary.capacity?"\n\n"+result.roleSummary.capacity:""}${result.promotedGuests?.length?"\n\nPromoted from waitlist: "+`${result.promotedGuests.length} guest(s) confirmed. See promotion report.`:""}`,keyboard([eventButton("Preference breakdown","ew:preferences"),eventButton("Guest list","ew:guests:0")],[backButton()]))
     return true
   }
   if (callback === "ew:preferences") return sendPreferenceBreakdown(env,send,chatId)
@@ -1175,6 +1206,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     const result = await eventCall(env,kind === "party" ? "party_status" : kind === "rsvp" ? "rsvp_open" : "room_release",{value:kind === "party" ? value : kind === "rsvp" ? value === "open" : value === "show"})
     if (result.error) { await send(chatId,result.error,eventMenu()); return true }
     if (kind === "room") { await send(chatId,result.roomReleased?"Room number is now visible to confirmed guests using their RSVP browser.":"Room number hidden.",roomMenu(result)); return true }
+    await sendPromotionReport(send,chatId,result)
     return sendControls(env,send,chatId)
   }
   const check = /^ew:check:(\d+):([01])$/.exec(callback)
@@ -1215,15 +1247,10 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     const result = await eventCall(env,fieldAction[1] === "save_field" ? "field_save" : "field_cancel",{token:fieldAction[2]})
     if (!result || result.error) await send(chatId,result?.error || "Edit expired. Open /event again.")
     else if (result.canceled) await send(chatId,"Canceled. Published details are unchanged.",eventMenu())
-    else if(result.saved==="clear_waitlist"){
-      // Keep Telegram messages below its message-length limit, even for a large waitlist.
-      let heading=`✅ Promoted ${result.promotedGuests.length} from the waitlist.\nConfirmed attendees (including Ruff): ${result.confirmed}\nRemaining waitlist: ${result.waitlisted}\nCapacity: ${result.capacity??"No limit"} (unchanged)\nOrder: ${promotionOrderLabel(result.promotionOrder)}`,chunk=""
-      for(const name of result.promotedGuests){const line="• "+name+"\n";if(chunk.length+line.length>3000){await send(chatId,heading+"\n\n"+chunk);heading="Promoted guests (continued)";chunk=""}chunk+=line}
-      await send(chatId,heading+"\n\n"+chunk,keyboard([eventButton("Guest list","ew:guests:0"),eventButton("✅ Clear waitlist","ew:field:clear_waitlist")],[backButton()]))
-    }
+    else if(result.saved==="clear_waitlist")await sendPromotionReport(send,chatId,result)
     else if (result.saved === "add") { await send(chatId,result.attendance === "waitlisted" ? "Guest added to waitlist." : "Guest confirmed."); await sendGuestPage(env,send,chatId) }
-    else if(result.saved==="role_capacity"){if(result.promotedGuests?.length)await send(chatId,"Promoted from waitlist: "+result.promotedGuests.join(", "));return handleEventCallback("ew:role_options",env,send,async()=>{},chatId,callbackId)}
-    else if(result.saved==="capacity"&&result.promotedGuests?.length)await send(chatId,"Event capacity saved. Promoted from waitlist: "+result.promotedGuests.join(", "),eventMenu())
+    else if(result.saved==="role_capacity"){await sendPromotionReport(send,chatId,result);return handleEventCallback("ew:role_options",env,send,async()=>{},chatId,callbackId)}
+    else if(result.saved==="capacity"&&result.promotedGuests?.length)await sendPromotionReport(send,chatId,result)
     else if (result.saved?.startsWith("volunteer_")) return sendVolunteerMenu(env,send,chatId)
     else if (result.saved === "room") await send(chatId,`Room saved. ${!result.room ? "Room TBD." : result.roomReleased ? "Currently visible." : "Use Release room number to show it."}`,roomMenu(result))
     else await send(chatId,`Event updated.\n${EVENT_URL}`,eventMenu())
@@ -1244,6 +1271,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     else if (result.completed === "clear_location" || result.completed === "clear_times") await send(chatId, result.completed === "clear_location" ? "Event location cleared." : "Event times cleared.", eventMenu())
     else {
       await send(chatId, result.completed === "clear_guests" ? "All event guest RSVPs cleared. Ruff remains counted as host. Visit count and Ruff Beacon are unchanged." : "Guest removed.")
+      await sendPromotionReport(send,chatId,result)
       await sendGuestPage(env, send, chatId)
     }
     return true
