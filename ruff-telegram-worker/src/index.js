@@ -11,6 +11,7 @@ import { createStats } from "./stats.js"
 import { publicMapStats } from "./map-stats.js"
 import { handleEventCommand, handleEventCallback } from "./event-welcome.js"
 import { routedEventApi, routedEventPage } from "./event-routing.js"
+import { routedDirectoryPage } from "./party-directory.js"
 import { API_PREFIX } from "./event-registry.js"
 export { EventWelcomeState } from "./event-welcome.js"
 import {
@@ -34,7 +35,8 @@ export default {
     const pathname = new URL(request.url).pathname
     if (pathname.startsWith(API_PREFIX)) return routedEventApi(request, env, ctx)
     if (pathname.startsWith("/ruffparty/")) {
-      if (["/ruffparty/","/ruffparty/logo.png"].includes(pathname)) return fetch(request)
+      if (pathname==="/ruffparty/") return routedDirectoryPage(request,env)
+      if (pathname==="/ruffparty/logo.png") return fetch(request)
       return routedEventPage(request,env)
     }
     if (pathname.startsWith(PARTY_WEBHOOK_PREFIX)) return partyWebhook(request,env)

@@ -5,7 +5,7 @@ import { DEFAULT_EVENT_TIMEZONE, validTimeZone, eventCalendar } from "./event-ca
 import { LEGACY_EVENT_ID as EVENT_ID, registryOperate, eventIdentity, eventUrl, scopeKeyboard } from "./event-registry.js"
 export const EVENT_URL = "https://ruffthe.dog/ruffparty/"
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
-const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
+const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
@@ -88,7 +88,7 @@ function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, pu
   s.metrics[publicRequest?"webCreated":"ownerCreated"]++
   return {attendance: waiting ? "waitlisted" : "confirmed", created:true}
 }
-const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, rolePreferencesEnabled:s.rolePreferencesEnabled, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, timezone:s.timezone, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
+const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, rolePreferencesEnabled:s.rolePreferencesEnabled, listed:s.listed, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, timezone:s.timezone, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
 const summaryState = s => ({...publicState(s),metrics:s.metrics,guestCount:attendingGuests(s).length,groupApproved:confirmedGuests(s).filter(g=>g.groupRequest?.status==="approved").length,roleSummary:roleSummary(s)})
 // Public web responses expose event information and aggregate attendance only.
 // Keep the visit total and any future owner-only metrics behind Telegram authorization.
@@ -132,12 +132,14 @@ export class EventWelcomeState {
       if(op.startsWith("registry_"))return registryOperate(kv,op,data)
       const saved = kv.get("event")
       const stored = saved ?? (initialTitle ? {title:initialTitle,rsvpOpen:false,rolePreferencesEnabled:initialRoles} : {})
-      const s = {...empty(), roomReleased:Boolean(stored.room), ...stored}
+      const s = {...empty(), listed:!initialTitle, roomReleased:Boolean(stored.room), ...stored}
       s.metrics ||= {baseline:attendingGuests(s).length,webCreated:0,ownerCreated:0,guestCanceled:0,ownerRemoved:0,startedAt:new Date().toISOString()}
       if (op === "status") return publicState(s)
       if (op === "owner") return s
       if (op === "summary") return summaryState(s)
+      if(op==="directory_listing"){if(typeof data.value!=="boolean")return {error:"Invalid setting."};s.listed=data.value;kv.put("event",s);return publicState(s)}
       if(op==="role_preferences_enabled"){if(typeof data.value!=="boolean")return {error:"Invalid setting."};s.rolePreferencesEnabled=data.value;kv.put("event",s);return publicState(s)}
+      if(op==="attendance_link"){const receipts=validatedReceipts(data.receipts);return {hasReceipt:Boolean(receipts?.some(receipt=>receiptGuest(s,receipt)))}}
       if (op === "calendar") return {title:s.title,eventDate:s.eventDate,timezone:s.timezone,schedule:s.schedule,location:s.location,address:s.address,calendarUid:s.calendarUid}
       if (op === "attendance_edit_details" || op === "attendance_edit") {
         const g=receiptGuest(s,data.receipt)
@@ -597,7 +599,7 @@ export async function publicEvent(request, env, ctx) {
   try {
     if (request.method === "GET") {
       if(new URL(request.url).searchParams.get("calendar")==="1"){
-        try{const calendar=eventCalendar(await eventCall(env,"calendar"),eventUrl(env),eventIdentity(env));return new Response(calendar,{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8","Content-Disposition":"attachment; filename=ruff-party.ics"}})}catch(error){return json({error:error.message},400)}
+        try{const calendar=eventCalendar(await eventCall(env,"calendar"),env.PARTY_EVENT?eventUrl(env):`${EVENT_URL}borkday`,eventIdentity(env));return new Response(calendar,{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8","Content-Disposition":"attachment; filename=ruff-party.ics"}})}catch(error){return json({error:error.message},400)}
       }
       return json(visitorState(await eventCall(env, "status")))
     }
@@ -616,10 +618,11 @@ export async function publicEvent(request, env, ctx) {
     }
     let data
     try { data = JSON.parse(body + decoder.decode()) } catch { return json({ error: "Invalid request." }, 400) }
-    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel", "attendance_group_opt_in","attendance_edit_details","attendance_edit"].includes(data.action)) return json({ error: "Invalid action." }, 400)
-    if (["attendance_group_status","attendance_group_cancel"].includes(data.action) && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
+    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel", "attendance_group_opt_in","attendance_edit_details","attendance_edit","attendance_link"].includes(data.action)) return json({ error: "Invalid action." }, 400)
+    if (["attendance_group_status","attendance_group_cancel","attendance_link"].includes(data.action) && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
     if (["attendance_status","attendance_cancel","attendance_group_opt_in","attendance_edit_details","attendance_edit"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
     const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, receipts:data.receipts, crewReceipts:data.crewReceipts, public:true })
+    if(data.action==="attendance_link")return json({eventLink:result.hasReceipt?`/ruffparty/${env.PARTY_EVENT?.slug||"borkday"}`:null})
     if (partyCredentials(env) && ((data.action === "rsvp" && result.newGuest) || (data.action==="attendance_edit"&&result.editedGuest) || (["attendance_cancel","attendance_group_cancel"].includes(data.action) && result.canceledGuests?.length))) {
       const notification = data.action === "rsvp" ? notifyNewRsvp(env,result) : data.action==="attendance_edit"?notifyEditedRsvp(env,result):notifyCancellation(env,result)
       if (ctx?.waitUntil) ctx.waitUntil(notification)

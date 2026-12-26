@@ -7,14 +7,14 @@ const keys=(...rows)=>({inline_keyboard:rows})
 const activeEvent=r=>r.events.find(e=>e.id===r.active)||r.events[0]
 async function showEvents(env,send,chatId){
   const r=await registryCall(env),rows=[]
-  for(const e of r.events){const s=await eventCall(eventEnv(env,e),"status");rows.push([button(`${e.id===r.active?"✓ ":""}${e.published?"🟢":"📝"} ${s.title==="Welcome"?e.title:s.title} · ${e.slug}`,`ep:select:${e.id}`)])}
-  await send(chatId,"🐾 Ruff Party — Your private events\nChoose an event to manage. Drafts are not accessible to guests.",keys(...rows,[button("➕ Create event","ep:create"),button("📊 All event statistics","ep:summary")]))
+  for(const e of r.events){const s=await eventCall(eventEnv(env,e),"status");rows.push([button(`${e.id===r.active?"✓ ":""}${e.published?(s.partyStatus==="ended"?"🏁":s.listed?"🟢":"🔒"):"📝"} ${s.title==="Welcome"?e.title:s.title} · ${e.slug}`,`ep:select:${e.id}`)])}
+  await send(chatId,"🐾 Ruff Party — Your private events\nChoose an event to manage. 🟢 Listed · 🔒 Unlisted · 📝 Draft · 🏁 Ended",keys(...rows,[button("➕ Create event","ep:create"),button("📊 All event statistics","ep:summary")]))
 }
 async function showSelected(env,event,send,chatId){
   const scoped=eventEnv(env,event),s=await eventCall(scoped,"status")
   await scopedSend(scoped,send)(chatId,`🐾 ${s.title==="Welcome"?event.title:s.title}
 ${event.published?"Published":"Draft — private to host"}
-${eventUrl(scoped)}`,keys([button("⚙️ Manage event","ew:menu")],[button("🔗 Change link",`ep:slug:${event.id}`),...(!event.published?[button("🚀 Publish event",`ep:publish:${event.id}`)]:[])],...(event.published&&event.id!=="1"?[[button("🙈 Unpublish event",`ep:unpublish:${event.id}`)]]:[]),[button("🗂 All events","ep:list")]))
+${eventUrl(scoped)}\nDirectory: ${!event.published?"Not published":s.partyStatus==="ended"?"Hidden (event ended)":s.listed?"Listed":"Unlisted"}`,keys([button("⚙️ Manage event","ew:menu")],[button("🔗 Change link",`ep:slug:${event.id}`),...(!event.published?[button("🚀 Publish event",`ep:publish:${event.id}`)]:[])],...(event.published&&s.partyStatus!=="ended"?[[button(s.listed?"🙈 Hide from directory":"📋 List on directory",`ep:listing_${s.listed?"off":"on"}:${event.id}`)]]:[]),...(event.published&&event.id!=="1"?[[button("🙈 Unpublish event",`ep:unpublish:${event.id}`)]]:[]),[button("🗂 All events","ep:list")]))
 }
 async function createEvent(env,send,chatId,raw){
   const [slug,...parts]=raw.split("|");const result=await registryCall(env,"registry_create",{slug,title:parts.join("|").trim()})
@@ -32,11 +32,15 @@ async function handleRegistryCallback(data,env,send,answer,chatId,callbackId){
     return true
   }
   if(data==="ep:create"){await registryCall(env,"registry_create_prompt",{value:true});await send(chatId,"Create a private draft. Send the short slug and title separated by |, for example: summer | Summer Party\nUse /events to cancel.");return true}
-  const match=/^ep:(select|slug|publish|publish_yes|unpublish|unpublish_yes):([1-9][0-9]?)$/.exec(data)
+  const match=/^ep:(select|slug|publish|publish_yes|unpublish|unpublish_yes|listing_on|listing_off):([1-9][0-9]?)$/.exec(data)
   if(!match)return true
   const r=await registryCall(env),event=r.events.find(e=>e.id===match[2]);if(!event){await send(chatId,"Event not found.");return true}
   const action=match[1],scoped=eventEnv(env,event)
   if(action==="select"){await registryCall(env,"registry_select",{id:event.id});await showSelected(env,event,send,chatId)}
+  else if(action==="listing_on"||action==="listing_off"){
+    const state=await eventCall(scoped,"status");if(action==="listing_on"&&(!event.published||state.partyStatus==="ended")){await send(chatId,"Publish an active event before listing it.");return true}
+    await eventCall(scoped,"directory_listing",{value:action==="listing_on"});await showSelected(env,event,send,chatId)
+  }
   else if(action==="slug"){await registryCall(env,"registry_select",{id:event.id});await send(chatId,`Change the link for ${event.slug} with /event_slug newslug. Old links will still work.`)}
   else if(action==="publish"||action==="unpublish"){await send(chatId,`${action==="publish"?"Publish and open RSVPs for":"Unpublish (retain all guest records for)"} ${event.slug}?`,keys([button("Confirm",`ep:${action}_yes:${event.id}`),button("Cancel",`ep:select:${event.id}`)]))}
   else {const publish=action==="publish_yes";if(!publish&&event.id==="1"){await send(chatId,"The original invitation must remain available.");return true}if(publish&&!event.published)await eventCall(scoped,"rsvp_open",{value:true});const result=await registryCall(env,"registry_publish",{id:event.id,value:publish});if(result.error)await send(chatId,result.error);else await showSelected(env,result,send,chatId)}

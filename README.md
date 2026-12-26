@@ -23,7 +23,7 @@ The public file contains aggregate city, venue, and event counts for all time an
 
 ## Unlisted event welcome page
 
-The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read public event details. The room number is restricted to a browser holding an active confirmed RSVP receipt and is hidden until released from Telegram. Previously released rooms remain released but now require a confirmed receipt. This is not identity verification; guests can still share information they see. Share it only with intended guests.
+The standalone `https://ruffthe.dog/ruffparty/` directory and individual event pages are absent from the main menu, content lists and Hugo sitemap. They are marked `noindex`. The original long welcome URL redirects to the NFC-friendly directory. The original birthday event remains at `/ruffparty/borkday`; its API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read public event details. The room number is restricted to a browser holding an active confirmed RSVP receipt and is hidden until released from Telegram. Previously released rooms remain released but now require a confirmed receipt. This is not identity verification; guests can still share information they see. Share it only with intended guests.
 
 The page starts with blank welcome text and no location. Its visit counter is independent of Ruff Beacon: one visit per browser tab session, with a persistent server-side deduplication ID. Refreshing the tab does not add a visit. This is a count of visits, not unique people, and link previews that do not run JavaScript are not counted. Visit counts are owner-only in Telegram (`/event_status`) and excluded from every public API response; the webpage displays confirmed attendance only. RSVP names are stored only in the separate EventWelcomeState Durable Object; duplicate normalized names or Telegram usernames receive a duplicate RSVP message, and the owner may remove entries. Guest confirmations are self-reported, not identity-verified.
 
@@ -43,7 +43,7 @@ From the repository root in a VS Code terminal (Node.js 22+):
 node --watch scripts/preview-party.mjs
 ```
 
-Open `http://127.0.0.1:8788/ruffparty/` for the guest page and
+Open `http://127.0.0.1:8788/ruffparty/` for the event directory, `http://127.0.0.1:8788/ruffparty/borkday` for the birthday guest page, and
 `http://127.0.0.1:8788/_preview/` for the simulated private Telegram chat.
 Type `/event` in the simulated chat to test commands and inline buttons; RSVP
 or cancel on the guest page to see notifications. Refresh after editing the
@@ -209,8 +209,11 @@ and open RSVPs. Unpublishing a new event hides the page and API without removing
 its guests. Existing archive/reset actions remain explicit and destructive to
 the selected event only; use unpublish to retain the full roster.
 
-The original `/ruffparty/` and `/ruffparty/borkday` share the original event
-object and browser receipt keys, without copying or migrating production data.
+The original event now lives at `/ruffparty/borkday` while `/ruffparty/` is the
+upcoming-event directory. The birthday retains its original event object and
+browser receipt keys, without copying or migrating production data. Browsers
+with an existing valid birthday RSVP can use Manage an existing RSVP on the
+directory even if the event is no longer listed.
 `/ruffparty/gunge500` starts as a draft with optional position preferences off.
 Each new event has its own durable object and stable API/receipt namespace;
 renaming a link does not invalidate RSVPs. Use Event details > Sexual position preferences
@@ -219,13 +222,22 @@ retained when hidden. The bot scopes new event buttons and notifications to the
 correct event, and old unscoped buttons always resolve to the original event.
 Telegram groups must be separate per event.
 
-Named event pages use the same existing welcome-page template and are served
-through a new Worker route `ruffthe.dog/ruffparty/*`. The original page and logo
-are passed through to the site origin. Publish the static site changes and the
-Worker together; verify both the original and named routes after deployment.
-Draft or unknown links return 404; no event directory is exposed publicly.
-These are unlisted links, not password-protected invitations. Custom event
-artwork can be added separately once designs are available.
+The directory and named event pages reuse the existing welcome-page template
+from the site origin through the Worker route `ruffthe.dog/ruffparty/*`. The
+logo is passed through. The directory has no RSVP form or event visit counter.
+Only the active, published events explicitly listed by the owner appear there.
+The original birthday is listed by default to keep old invitations useful;
+all other events default to unlisted. Use `/events`, select the event, and
+choose **List on directory** or **Hide from directory**. Listed cards show only
+the title, date and RSVP status. Ending an event removes its card automatically;
+closing RSVPs or reaching capacity changes the status without removing it.
+Archiving clears the listing setting as part of the existing explicit reset.
+No deploy is needed for visibility or status changes. The directory updates
+on load and once a minute while visible. Draft or unknown individual links
+return 404; unlisted published events remain reachable by their specific link.
+The directory itself is not linked from the main site's navigation. These are
+shareable links, not password-protected invitations. Custom event artwork can
+be added separately once designs are available.
 
 ### Private Telegram attendee group
 

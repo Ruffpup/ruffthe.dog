@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { EventWelcomeState, EVENT_API } from "../ruff-telegram-worker/src/event-welcome.js"
+import { routedDirectoryPage } from "../ruff-telegram-worker/src/party-directory.js"
 import { routedEventApi, routedEventPage } from "../ruff-telegram-worker/src/event-routing.js"
 import { LEGACY_EVENT_ID, API_PREFIX, registryCall } from "../ruff-telegram-worker/src/event-registry.js"
 import { partyWebhook } from "../ruff-telegram-worker/src/party-bot.js"
@@ -43,7 +44,6 @@ globalThis.fetch = async (url,init) => {
 }
 
 const files = new Map([
-  ["/ruffparty/",["../static/ruffparty/index.html","text/html; charset=utf-8"]],
   ["/ruffparty/logo.png",["../static/ruffparty/logo.png","image/png"]],
   ["/js/event-welcome.js",["../static/js/event-welcome.js","text/javascript; charset=utf-8"]],
   ["/_preview/",["./party-preview.html","text/html; charset=utf-8"]]
@@ -101,8 +101,9 @@ async function handleRequest(req,res){
       const response=await partyWebhook(new Request("https://ruffthe.dog/telegram/party/local-path",{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":"local-header"},body:JSON.stringify(update)}),env)
       return forward(res,response)
     }
-    if(path.startsWith("/ruffparty/")&&!files.has(path)){
-      const response=await routedEventPage(new Request(`${origin}${path}`),env,async()=>new Response(await readFile(fileURLToPath(new URL("../static/ruffparty/index.html",import.meta.url)),"utf8")))
+    if(path.startsWith("/ruffparty/")&&(path==="/ruffparty/"||!files.has(path))){
+      const handler=path==="/ruffparty/"?routedDirectoryPage:routedEventPage
+      const response=await handler(new Request(`${origin}${path}`),env,async()=>new Response(await readFile(fileURLToPath(new URL("../static/ruffparty/index.html",import.meta.url)),"utf8")))
       if(!response.ok)return forward(res,response)
       const body=(await response.text()).replace("</body>",'<aside style="position:fixed;bottom:0;left:0;right:0;padding:8px;text-align:center;background:#ffcf44;color:#212121;z-index:2000;font:600 14px system-ui">LOCAL TEST ONLY — <a href="/_preview/" target="_blank" rel="noopener">Open simulated Telegram chat</a></aside></body>')
       return reply(res,200,body,"text/html; charset=utf-8")
@@ -111,9 +112,7 @@ async function handleRequest(req,res){
     if (entry && req.method === "GET") {
       const [filename,type]=entry
       let body=await readFile(fileURLToPath(new URL(filename,import.meta.url)))
-      if (path === "/ruffparty/") {
-        body=body.toString().replace("</body>",'<aside style="position:fixed;bottom:0;left:0;right:0;padding:8px;text-align:center;background:#ffcf44;color:#212121;z-index:2000;font:600 14px system-ui">LOCAL TEST ONLY · <a href="/_preview/" target="_blank" rel="noopener">Open simulated Telegram chat</a></aside></body>')
-      } else if (path === "/js/event-welcome.js") {
+      if (path === "/js/event-welcome.js") {
         // The copy-link button must copy the local test URL rather than the live invitation.
         body=body.toString().replaceAll("https://ruffthe.dog/ruffparty/",`${origin}/ruffparty/`)
         body=body.replace('const groupDestination = url => url;', 'const groupDestination = url => "/_preview/";')
@@ -191,10 +190,17 @@ async function selfTest(){
   assert.equal(JSON.parse(g.text).rolePreferencesEnabled,false)
   assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
   assert.equal(JSON.parse((await call("/telegram/event-welcome/e2",{action:"attendance_status",receipt:receipts[0]})).text).attendance,"none")
-  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing and isolated guest records.")
+  const directory=await call("/ruffparty/");assert.match(directory.text,/href="\/ruffparty\/borkday"/);assert.ok(!directory.text.includes('href="/ruffparty/gunge500"'))
+  await call("/_preview/bot",{text:"/events"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:select:2"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:listing_on:2"})
+  assert.match((await call("/ruffparty/")).text,/href="\/ruffparty\/gunge500"/)
+  menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:menu"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:controls"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:party:ended"})
+  assert.ok(!(await call("/ruffparty/")).text.includes('href="/ruffparty/gunge500"'))
+  assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).confirmed,2)
+  assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_link",receipts:[receipts[0]]})).text).eventLink,"/ruffparty/borkday")
+  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records and dynamic event directory.")
 }
 
 if(process.argv.includes("--self-test")) await selfTest()
 else http.createServer(handleRequest).listen(port,"127.0.0.1",()=>{
-  console.log(`\nRuff Party local preview (temporary data only)\nGuest page: ${origin}/ruffparty/\nBot chat:   ${origin}/_preview/\nCtrl+C to stop. Restarting clears test data.\n`)
+  console.log(`\nRuff Party local preview (temporary data only)\nDirectory: ${origin}/ruffparty/\nBirthday:  ${origin}/ruffparty/borkday\nBot chat:   ${origin}/_preview/\nCtrl+C to stop. Restarting clears test data.\n`)
 })

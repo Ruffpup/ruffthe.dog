@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import worker from "../src/index.js"
 import { registryCall, eventEnv, eventApi, LEGACY_EVENT_ID } from "../src/event-registry.js"
 import { routedEventPage } from "../src/event-routing.js"
+import { routedDirectoryPage, listedEvents } from "../src/party-directory.js"
 import { EventWelcomeState, EVENT_API, EVENT_URL, eventCall, handleEventCommand, handleEventCallback } from "../src/event-welcome.js"
 
 function harness() {
@@ -18,6 +19,41 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("lists only published, explicitly listed active events without exposing private details or recording visits",async()=>{
+    const {env,data}=harness(),receipt=crypto.randomUUID(),registry=await registryCall(env),gunge=registry.events[1],scoped=eventEnv(env,gunge)
+    const legacy={title:"Birthday <script>bad</script>",eventDate:"2027-01-22",location:"Private hotel",address:"Secret address",room:"Secret room",roomReleased:true,visits:6,guests:[{id:1,name:"Secret guest",telegram:"@secret",receipt,waiting:false,rolePreferences:["Top"]}],nextGuest:2}
+    data.set("event",structuredClone(legacy))
+    const template=()=>Promise.resolve(new Response(`<html><head><title>Welcome</title><script defer src="/js/event-welcome.js?v=15"></script><style></style></head><body data-event-api="${EVENT_API}"><header>Header</header><main>RSVP form</main></body></html>`))
+    const get=()=>routedDirectoryPage(new Request("https://ruffthe.dog/ruffparty/"),env,template)
+    const res=await get(),html=await res.text();expect(res.headers.get("x-robots-tag")).toContain("noindex");expect(res.headers.get("cache-control")).toBe("no-store")
+    expect(html).toContain("Birthday &lt;script&gt;bad&lt;/script&gt;");expect(html).toContain('href="/ruffparty/borkday"');expect(html).not.toMatch(/Secret guest|Secret room|Secret address|Private hotel|@secret|Gunge 500|RSVP form|src="\/js\/event-welcome.js/)
+    expect(data.get("event")).toEqual(legacy)
+    await eventCall(scoped,"directory_listing",{value:true});expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
+    await eventCall(scoped,"directory_listing",{value:false});await registryCall(env,"registry_publish",{id:gunge.id,value:true});expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
+    await eventCall(scoped,"directory_listing",{value:true});await eventCall(scoped,"rsvp_open",{value:true});await eventCall(scoped,"party_status",{value:"full"})
+    expect(await listedEvents(env)).toMatchObject([{slug:"borkday",status:"RSVPs open"},{slug:"gunge500",status:"Waitlist open"}])
+    await eventCall(scoped,"rsvp_open",{value:false});expect((await listedEvents(env))[1].status).toBe("RSVPs closed")
+    await eventCall(env,"party_status",{value:"ended"});expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["gunge500"])
+    const archive=await eventCall(scoped,"admin_prompt",{kind:"archive"});await eventCall(scoped,"admin_confirm",{token:archive.token});expect(await listedEvents(env)).toEqual([])
+    expect(await (await get()).text()).toContain("No upcoming events")
+    expect(await eventCall(env,"owner")).toMatchObject({visits:6,guests:legacy.guests})
+    expect(await (await worker.fetch(request({action:"attendance_link",receipts:[receipt]}),env)).json()).toEqual({eventLink:"/ruffparty/borkday"})
+    expect(await (await worker.fetch(request({action:"attendance_link",receipts:[crypto.randomUUID()]}),env)).json()).toEqual({eventLink:null})
+    expect((await worker.fetch(request({action:"directory_listing",value:true}),env)).status).toBe(400)
+  })
+  it("keeps a previously published second event unlisted by default and allows only owner Telegram configuration",async()=>{
+    const {env}=harness();configureParty(env);const calls=[]
+    vi.stubGlobal("fetch",vi.fn(async(url,init)=>{calls.push(JSON.parse(init.body));return Response.json({ok:true,result:{message_id:1}})}))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env),chat={id:42,type:"private"},from={id:42}
+    const click=(data,sender=from)=>hook({callback_query:{id:"cb",data,from:sender,message:{chat,message_id:1}}})
+    try{
+      const e=(await registryCall(env)).events[1],scoped=eventEnv(env,e);await registryCall(env,"registry_publish",{id:e.id,value:true});await eventCall(scoped,"rsvp_open",{value:true})
+      expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
+      expect((await click("ep:listing_on:2",{id:99})).status).toBe(403)
+      expect((await click("ep:listing_on:2")).status).toBe(200);expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["gunge500","borkday"])
+      expect((await click("ep:listing_off:2")).status).toBe(200);expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
+    }finally{vi.unstubAllGlobals()}
+  })
   it("toggles sexual position fields per event without erasing existing guest preferences",async()=>{
     const {env}=harness(),receipt=crypto.randomUUID(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
     const r=await registryCall(env),scoped=eventEnv(env,r.events[1])
