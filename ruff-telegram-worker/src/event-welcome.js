@@ -163,6 +163,19 @@ export class EventWelcomeState {
     return this.storage.transactionSync(() => {
       const kv = this.storage.kv
       if(op.startsWith("registry_"))return registryOperate(kv,op,data)
+      // Freeze a deleted identity before external Telegram cleanup. A non-personal
+      // tombstone prevents stale in-flight requests from ever recreating its data.
+      if(op==="delete_prepare"){
+        if(kv.get("deleted"))return {groupChat:null}
+        kv.put("deleting",true)
+        return {groupChat:kv.get("event")?.groupChat||null}
+      }
+      if(op==="delete_finish"){
+        if(!kv.get("deleting")&&!kv.get("deleted"))return {error:"Deletion was not prepared."}
+        for(const [key] of [...kv.list({})])kv.delete(key)
+        kv.put("deleted",true);return {deleted:true}
+      }
+      if(kv.get("deleted")||kv.get("deleting"))return op==="group_request"?{ignore:true}:{error:"Event no longer available.",deleted:true}
       const saved = kv.get("event")
       const stored = saved ?? (initialTitle ? {title:initialTitle,rsvpOpen:false,rolePreferencesEnabled:initialRoles} : {})
       const s = {...empty(), listed:!initialTitle, roomReleased:Boolean(stored.room), ...stored}
@@ -718,7 +731,8 @@ export async function publicEvent(request, env, ctx) {
       if(new URL(request.url).searchParams.get("calendar")==="1"){
         try{const calendar=eventCalendar(await eventCall(env,"calendar"),env.PARTY_EVENT?eventUrl(env):`${EVENT_URL}borkday`,eventIdentity(env));return new Response(calendar,{headers:{...headers,"Content-Type":"text/calendar; charset=utf-8","Content-Disposition":"attachment; filename=ruff-party.ics"}})}catch(error){return json({error:error.message},400)}
       }
-      return json(visitorState(await eventCall(env, "status")))
+      const status=await eventCall(env,"status");if(status.deleted)return json({error:"Event not found."},404)
+      return json(visitorState(status))
     }
     if (request.method !== "POST") return json({ error: "Method not allowed." }, 405)
     if (request.headers.get("Origin") !== "https://ruffthe.dog" || !request.headers.get("Content-Type")?.startsWith("application/json")) return json({ error: "Forbidden." }, 403)
@@ -739,6 +753,7 @@ export async function publicEvent(request, env, ctx) {
     if (["attendance_group_status","attendance_group_cancel","attendance_link"].includes(data.action) && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
     if (["attendance_status","attendance_cancel","attendance_group_opt_in","attendance_edit_details","attendance_edit"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
     const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, volunteerPositions:data.volunteerPositions, receipt:data.receipt, receipts:data.receipts, crewReceipts:data.crewReceipts, public:true })
+    if(result.deleted)return json({error:"Event not found."},404)
     if(data.action==="attendance_link")return json({eventLink:result.hasReceipt?`${EVENT_PATH}${env.PARTY_EVENT?.slug||"borkday"}`:null})
     if (partyCredentials(env) && ((data.action === "rsvp" && result.newGuest) || (data.action==="attendance_edit"&&result.editedGuest) || (["attendance_cancel","attendance_group_cancel"].includes(data.action) && result.canceledGuests?.length))) {
       const notification = data.action === "rsvp" ? notifyNewRsvp(env,result) : data.action==="attendance_edit"?notifyEditedRsvp(env,result):notifyCancellation(env,result)

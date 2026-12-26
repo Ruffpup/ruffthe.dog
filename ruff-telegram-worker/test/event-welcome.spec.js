@@ -12,7 +12,7 @@ function harness() {
   const objects=new Map([[LEGACY_EVENT_ID,obj]])
   function object(name){if(!objects.has(name)){const entries=new Map();objects.set(name,new EventWelcomeState({storage:{kv:{get:k=>structuredClone(entries.get(k)),put:(k,v)=>entries.set(k,structuredClone(v)),list:({prefix=""}={})=>[...entries].filter(([k])=>k.startsWith(prefix)),delete:k=>entries.delete(k)},transactionSync:fn=>fn()}}))}return objects.get(name)}
   const env = { EVENT_WELCOME: { idFromName: n => n, get: name => ({ fetch: (url, init) => object(name).fetch(new Request(url, init)) }) }, TELEGRAM_WEBHOOK_SECRET: "path", TELEGRAM_WEBHOOK_HEADER_SECRET: "header", TELEGRAM_BOT_TOKEN: "fake", TELEGRAM_ALLOWED_CHAT_ID: "42", BEACON_STATE: { get: () => { throw Error("Beacon must not be touched") } } }
-  return { env, obj, data }
+  return { env, obj, data, object }
 }
 const request = body => new Request(`https://ruffthe.dog${EVENT_API}`, body ? { method: "POST", headers: { Origin: "https://ruffthe.dog", "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
 const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party-token",PARTY_TELEGRAM_WEBHOOK_SECRET:"party-path",PARTY_TELEGRAM_WEBHOOK_HEADER_SECRET:"party-header"})
@@ -1352,6 +1352,71 @@ describe("Ruff Events backward compatibility",()=>{
       expect(currentCalendar.match(/^UID:.*$/m)?.[0]).toBe(initialCalendar.match(/^UID:.*$/m)?.[0])
       expect(await (await worker.fetch(request({action:"attendance_edit",receipt,name:"Returning guest",telegram:"@existing",rolePreferences:["Top"]}),env)).json()).toMatchObject({confirmed:2,attendanceRecords:[{name:"Returning guest",attendance:"confirmed"}]})
       expect(await (await worker.fetch(request({action:"attendance_cancel",receipt}),env)).json()).toMatchObject({attendance:"none",confirmed:1})
+    }finally{vi.unstubAllGlobals()}
+  })
+})
+
+
+describe("permanent event deletion",()=>{
+  it("requires owner confirmation, wipes all event keys without archiving, releases the slug and aliases, and never reuses an RSVP identity",async()=>{
+    const {env,object}=harness();configureParty(env)
+    const calls=[];vi.stubGlobal("fetch",vi.fn(async(url,init)=>{calls.push({method:String(url).split("/").at(-1),...JSON.parse(init.body)});return Response.json({ok:true,result:{message_id:1}})}))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env),chat={id:42,type:"private"},from={id:42}
+    const click=(data,owner=from)=>hook({callback_query:{id:"cb",data,from:owner,message:{chat,message_id:1}}})
+    const button=prefix=>calls.filter(c=>c.method==="sendMessage").at(-1).reply_markup.inline_keyboard.flat().find(b=>b.callback_data.startsWith(prefix)).callback_data
+    const fetchEvent=(e,body)=>worker.fetch(new Request(`https://ruffthe.dog${eventApi(e)}`,body?{method:"POST",headers:{Origin:"https://ruffthe.dog","Content-Type":"application/json"},body:JSON.stringify(body)}:{}),env)
+    try{
+      const e=await registryCall(env,"registry_create",{slug:"old-party",title:"A canceled party"}),scoped=eventEnv(env,e),receipt=crypto.randomUUID()
+      await registryCall(env,"registry_slug",{id:e.id,slug:"reuse-me"})
+      await registryCall(env,"registry_publish",{id:e.id,value:true})
+      await eventCall(env,"rsvp",{name:"Other event guest",receipt:crypto.randomUUID()})
+      const storage=object(`ruff-party-event:${e.id}`).storage.kv
+      storage.put("archive:old",{title:"Old run"});storage.put("visit:old",true)
+      await eventCall(scoped,"rsvp_open",{value:true});await eventCall(scoped,"rsvp",{name:"Private guest",receipt})
+      await eventCall(scoped,"group_configure",{chatId:-100123,invite:"https://t.me/+test_invite"})
+      await eventCall(scoped,"directory_listing",{value:true})
+      expect((await listedEvents(env)).map(e=>e.slug)).toContain("reuse-me")
+      await click(`ep:select:${e.id}`);expect(button("ep:delete:")).toBe(`ep:delete:${e.id}`)
+      await click(button("ep:delete:"));const first=button("ep:delete_yes:");const cancel=button("ep:delete_no:")
+      expect((await click(first,{id:99})).status).toBe(403)
+      expect((await fetchEvent(e)).status).toBe(200)
+      await click(cancel);await click(first);expect((await fetchEvent(e)).status).toBe(200)
+      await click(`ep:delete:${e.id}`);const confirm=button("ep:delete_yes:");await click(confirm)
+      expect(calls.filter(c=>c.method==="revokeChatInviteLink")).toEqual([{method:"revokeChatInviteLink",chat_id:-100123,invite_link:"https://t.me/+test_invite"}])
+      expect([...storage.list()]).toEqual([["deleted",true]])
+      expect((await registryCall(env)).events.some(v=>v.id===e.id)).toBe(false)
+      expect((await fetchEvent(e,{action:"attendance_status",receipt})).status).toBe(404)
+      expect(await eventCall(scoped,"rsvp",{name:"Stale",receipt})).toMatchObject({deleted:true})
+      expect((await listedEvents(env)).map(e=>e.slug)).not.toContain("reuse-me")
+      expect((await eventCall(env,"status")).confirmed).toBe(2)
+      const template=()=>Promise.resolve(new Response(`<body data-event-api="${EVENT_API}"><main>Event</main></body>`))
+      for(const slug of ["old-party","reuse-me"])expect((await routedEventPage(new Request(`https://ruffthe.dog/ruffevents/${slug}`),env,template)).status).toBe(404)
+      const replacement=await registryCall(env,"registry_create",{slug:"reuse-me",title:"New event"})
+      expect(replacement.id).not.toBe(e.id)
+      await registryCall(env,"registry_publish",{id:replacement.id,value:true})
+      expect(await (await fetchEvent(replacement,{action:"attendance_status",receipt})).json()).toMatchObject({attendance:"none",confirmed:1})
+      expect((await registryCall(env,"registry_create",{slug:"old-party",title:"Old alias now free"})).slug).toBe("old-party")
+      await click(confirm);expect((await fetchEvent(replacement)).status).toBe(200)
+    }finally{vi.unstubAllGlobals()}
+  })
+  it("retains a hidden pending deletion when invite revocation fails, then retries, and supports deleting the last event including the original",async()=>{
+    const {env}=harness();configureParty(env);let fail=true
+    const calls=[];vi.stubGlobal("fetch",vi.fn(async(url,init)=>{const method=String(url).split("/").at(-1);calls.push({method,...JSON.parse(init.body)});return method==="revokeChatInviteLink"&&fail?Response.json({ok:false,error_code:403},{status:403}):Response.json({ok:true,result:{message_id:1}})}))
+    const chat={id:42,type:"private"},from={id:42},hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env),click=data=>hook({callback_query:{id:"cb",data,from,message:{chat,message_id:1}}})
+    const confirm=async id=>{await click(`ep:delete:${id}`);const b=calls.filter(c=>c.method==="sendMessage").at(-1).reply_markup.inline_keyboard.flat()[0];return click(b.callback_data)}
+    try{
+      await eventCall(env,"group_configure",{chatId:-100123,invite:"https://t.me/+test_invite"});await eventCall(env,"rsvp",{name:"Guest",receipt:crypto.randomUUID()})
+      await confirm("1")
+      expect((await registryCall(env)).events[0]).toMatchObject({id:"1",deleting:true,published:false})
+      expect((await worker.fetch(request(),env)).status).toBe(404)
+      expect((await registryCall(env,"registry_create",{slug:"borkday",title:"Too soon"})).error).toBeTruthy()
+      expect((await eventCall(env,"status")).deleted).toBe(true)
+      fail=false;await confirm("1");await confirm("2")
+      expect(await registryCall(env)).toMatchObject({events:[],active:null,next:3})
+      expect((await worker.fetch(request(),env)).status).toBe(404)
+      expect((await hook({message:{chat,from,text:"/event"}})).status).toBe(200)
+      expect((await hook({message:{chat,from,text:"/event_create borkday | Fresh birthday"}})).status).toBe(200)
+      expect((await registryCall(env)).events[0]).toMatchObject({id:"3",slug:"borkday",published:false})
     }finally{vi.unstubAllGlobals()}
   })
 })

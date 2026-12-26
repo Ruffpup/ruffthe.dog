@@ -19,7 +19,7 @@ function calendarBadge(value){
 const startMinute=s=>Number.isInteger(s.schedule?.start)&&s.schedule.start>=0&&s.schedule.start<1440?s.schedule.start:1440
 export async function listedEvents(env){
   const registry=await registryCall(env)
-  const states=await Promise.all(registry.events.filter(e=>e.published&&validSlug(e.slug)).map(async e=>({e,s:await eventCall(eventEnv(env,e),"status")})))
+  const states=await Promise.all(registry.events.filter(e=>e.published&&!e.deleting&&validSlug(e.slug)).map(async e=>({e,s:await eventCall(eventEnv(env,e),"status")})))
   // Sort actual calendar dates before TBD, then known start times (venue-local), then title.
   // Keep owner-state objects out of the returned directory data.
   return states.filter(({s})=>s.listed===true&&s.partyStatus!=="ended").map(({e,s})=>({slug:e.slug,title:s.title==="Welcome"?e.title:s.title,date:validDate(s.eventDate)?s.eventDate:null,sortStart:startMinute(s),status:!s.rsvpOpen?"RSVPs closed":s.atCapacity||s.partyStatus==="full"?"Waitlist open":"RSVPs open"}))

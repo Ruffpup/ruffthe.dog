@@ -34,7 +34,7 @@ const demoInvite=id=>`https://t.me/+local_preview_${Math.abs(id)}`
 const selectedEvent=async()=>{const r=await registryCall(env);return r.events.find(e=>e.id===r.active)}
 const demoUsers=new Map()
 globalThis.fetch = async (url,init) => {
-  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|setWebhook|createChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
+  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|setWebhook|createChatInviteLink|revokeChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
   if (!method) throw new Error("External requests disabled in local preview")
   const body = JSON.parse(init.body)
   if (method === "sendMessage") log(body.text,body.reply_markup?.inline_keyboard || body.reply_markup?.keyboard?.map(row=>row.map(b=>({text:b.request_chat?`${b.text} (demo group)`:b.text,callback_data:b.request_chat?`preview:group:${b.request_chat.request_id}`:undefined}))) || [])
@@ -205,7 +205,15 @@ async function selfTest(){
   await call("/_preview/bot",{text:"/event_message"});await call("/_preview/bot",{text:"First line\nSecond line\n\nNew paragraph"});menu=messages.at(-1)
   await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Review welcome text").callback_data});menu=messages.at(-1)
   await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Save").callback_data});assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).message,"First line\nSecond line\n\nNew paragraph")
-  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records and dynamic event directory.")
+  await call("/_preview/bot",{text:"/event_delete"});menu=messages.at(-1)
+  assert.match(menu.text,/Permanently delete gunge500/)
+  await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.callback_data.startsWith("ep:delete_yes:")).callback_data})
+  assert.equal((await call("/ruffevents/gunge500")).status,404)
+  assert.equal((await call("/telegram/event-welcome/e2")).status,404)
+  await call("/_preview/bot",{text:"/event_create gunge500 | Reused slug"})
+  assert.match(messages.at(-1).text,/Reused slug/)
+  assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
+  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records, dynamic event directory, permanent deletion and slug reuse.")
 }
 
 if(process.argv.includes("--self-test")) await selfTest()

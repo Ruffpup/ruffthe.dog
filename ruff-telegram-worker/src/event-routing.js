@@ -31,11 +31,11 @@ export function renderEventPage(html,event,origin="https://ruffthe.dog"){
 }
 export async function routedEventApi(request,env,ctx){
   const path=new URL(request.url).pathname
-  if(path===API_PREFIX+LEGACY_EVENT_ID)return publicEvent(request,env,ctx)
-  const match=new RegExp(`^${API_PREFIX}e([2-9]|[1-9][0-9])$`).exec(path)
-  if(!match)return new Response("Event not found",{status:404,headers:privateHeaders})
+  const legacy=path===API_PREFIX+LEGACY_EVENT_ID
+  const match=new RegExp(`^${API_PREFIX}e([2-9]|[1-9][0-9]{1,8})$`).exec(path)
+  if(!legacy&&!match)return new Response("Event not found",{status:404,headers:privateHeaders})
   try{
-    const r=await registryCall(env),event=r.events.find(e=>e.id===match[1]&&e.published)
+    const r=await registryCall(env),event=r.events.find(e=>e.id===(legacy?"1":match[1])&&e.published&&!e.deleting)
     if(!event)return new Response("Event not found",{status:404,headers:privateHeaders})
     return publicEvent(request,eventEnv(env,event),ctx)
   }catch{return new Response("Event unavailable",{status:503,headers:privateHeaders})}
@@ -47,7 +47,7 @@ export async function routedEventPage(request,env,loadTemplate=loadEventTemplate
   const slug=url.pathname.slice(EVENT_PATH.length).replace(/\/$/,"").toLowerCase()
   if(!validSlug(slug))return new Response("Event not found",{status:404,headers:privateHeaders})
   try{
-    const r=await registryCall(env),event=r.events.find(e=>e.published&&(e.slug===slug||e.aliases.includes(slug)))
+    const r=await registryCall(env),event=r.events.find(e=>e.published&&!e.deleting&&(e.slug===slug||e.aliases.includes(slug)))
     if(!event)return new Response("Event not found",{status:404,headers:privateHeaders})
     const template=await loadTemplate()
     if(!template.ok)return new Response("Event unavailable",{status:503,headers:privateHeaders})
