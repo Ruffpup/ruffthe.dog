@@ -46,7 +46,7 @@ try {
         }
     } finally { Pop-Location }
     $webhook = "https://ruffthe.dog/telegram/party/$pathSecret"
-    $null = Invoke-PartyTelegram 'setWebhook' @{ url = $webhook; secret_token = $headerSecret; allowed_updates = @('message','callback_query') }
+    $null = Invoke-PartyTelegram 'setWebhook' @{ url = $webhook; secret_token = $headerSecret; allowed_updates = @('message','callback_query','chat_join_request') }
     $info = Invoke-PartyTelegram 'getWebhookInfo' @{}
     if ($info.url -ne $webhook) { throw 'Webhook verification failed. Rerun setup.' }
     $null = Invoke-PartyTelegram 'setMyCommands' @{ commands = @(

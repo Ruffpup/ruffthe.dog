@@ -4,7 +4,7 @@ import { createTelegram } from "./telegram.js"
 const EVENT_ID = "7a8e28fb9c05fee6c7d3ee1c9d9bfbc0"
 export const EVENT_URL = "https://ruffthe.dog/ruffparty/"
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
-const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "" })
+const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
@@ -18,6 +18,15 @@ const confirmedCount = s => confirmedGuests(s).length + 1
 const atCapacity = s => s.capacity !== null && confirmedCount(s) >= s.capacity
 const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
 const receiptGuest = (s, receipt) => validReceipt(receipt) ? attendingGuests(s).find(g => g.receipt === receipt.toLowerCase()) : null
+const validGroupInvite = url => typeof url === "string" && /^https:\/\/t\.me\/(?:\+|joinchat\/)[A-Za-z0-9_-]+$/.test(url)
+const eligibleForGroup = (s,g) => Boolean(g && !g.waiting && g.groupOptIn && g.telegram && s.partyStatus !== "ended")
+function groupGuestStatus(s,g) {
+  if (!g || g.waiting || s.partyStatus === "ended" || !s.groupChat) return {}
+  if (!g.telegram) return {groupJoinStatus:"needs_username"}
+  if (!g.groupOptIn) return {groupJoinStatus:"available"}
+  const status = g.groupRequest?.status || "awaiting"
+  return {groupJoinStatus:status,...(status === "awaiting" ? {groupInvite:s.groupChat.invite} : {})}
+}
 const MAX_BROWSER_RSVPS = 32
 function validatedReceipts(receipts) {
   if (!Array.isArray(receipts) || receipts.length < 1 || receipts.length > MAX_BROWSER_RSVPS || !receipts.every(validReceipt)) return null
@@ -60,7 +69,7 @@ function promoteWaiting(s) {
   return promoted
 }
 function cancelGuests(s, guests) {
-  const canceledGuests = guests.filter(Boolean).map(g=>({name:g.name,telegram:g.telegram,waiting:Boolean(g.waiting)}))
+  const canceledGuests = guests.filter(Boolean).map(g=>({name:g.name,telegram:g.telegram,waiting:Boolean(g.waiting),groupApproved:g.groupRequest?.status === "approved"}))
   if (!canceledGuests.length) return {}
   const removeIds = new Set(guests.filter(Boolean).map(g=>g.id))
   s.guests = s.guests.filter(g=>!removeIds.has(g.id))
@@ -120,6 +129,39 @@ export class EventWelcomeState {
       const s = {...empty(), roomReleased:Boolean(stored.room), ...stored}
       if (op === "status") return publicState(s)
       if (op === "owner") return s
+      if (op === "attendance_group_opt_in") {
+        const g=receiptGuest(s,data.receipt)
+        if (!g || g.waiting || !g.telegram || !s.groupChat || s.partyStatus === "ended") return {error:"A confirmed RSVP with a Telegram username is required to join the event group."}
+        if (!g.groupOptIn) { g.groupOptIn=true; kv.put("event",s) }
+        return {...publicState(s),attendanceRecords:[{name:g.name,attendance:"confirmed",...groupGuestStatus(s,g)}]}
+      }
+      if (op === "group_configure") {
+        if (!Number.isSafeInteger(data.chatId) || data.chatId >= 0 || !validGroupInvite(data.invite)) return {error:"Invalid Telegram group."}
+        if (s.groupChat) return {error:"A group is already connected. Archive this event before connecting another group."}
+        s.groupChat={chatId:data.chatId,invite:data.invite}; kv.put("event",s); return {configured:true}
+      }
+      if (op === "group_request") {
+        if (!s.groupChat || s.groupChat.chatId !== data.chatId || s.groupChat.invite !== data.invite) return {ignore:true}
+        if (!Number.isSafeInteger(data.userId) || data.userId <= 0 || typeof data.username !== "string") return {decline:true}
+        const g = confirmedGuests(s).find(g=>eligibleForGroup(s,g) && g.telegram.toLowerCase() === `@${data.username.toLowerCase()}`)
+        if (!g) return {decline:true}
+        if (g.groupRequest) return g.groupRequest.userId === data.userId && ["pending","processing","approved"].includes(g.groupRequest.status) ? {ignore:true} : {decline:true}
+        g.groupRequest={userId:data.userId,token:crypto.randomUUID(),status:"pending"}; kv.put("event",s)
+        return {token:g.groupRequest.token,name:g.name,telegram:g.telegram,number:numberedRoster(s).indexOf(g)+1}
+      }
+      if (op === "group_decision_start") {
+        const g = attendingGuests(s).find(g=>g.groupRequest?.token === data.token)
+        if (!s.groupChat || !eligibleForGroup(s,g) || g.groupRequest.status !== "pending" || typeof data.approve !== "boolean") return {error:"This group request is no longer pending or the RSVP is no longer eligible."}
+        g.groupRequest.status="processing"; kv.put("event",s)
+        return {chatId:s.groupChat.chatId,userId:g.groupRequest.userId,name:g.name}
+      }
+      if (op === "group_decision_finish") {
+        const g = attendingGuests(s).find(g=>g.groupRequest?.token === data.token)
+        if (!g || g.groupRequest.status !== "processing") return {error:"RSVP changed while processing the request. Review membership in Telegram."}
+        g.groupRequest.status=data.success ? (data.approve ? "approved" : "denied") : "pending"
+        if (data.success) g.groupRequest.decidedAt=new Date().toISOString()
+        kv.put("event",s); return {saved:true}
+      }
       if (op === "attendance_status") {
         const g = receiptGuest(s,data.receipt)
         return {...publicState(s), attendance:g ? (g.waiting ? "waitlisted" : "confirmed") : "none"}
@@ -155,7 +197,7 @@ export class EventWelcomeState {
           return {...publicState(s),attendanceRecords:receipts.map(()=>({attendance:"none"})),...cancellation}
         }
         // Possession of a receipt authorizes only that guest's name and status, not contact or role preferences.
-        return {...publicState(s),attendanceRecords:guests.map(g=>g ? {name:g.name,attendance:g.waiting?"waitlisted":"confirmed"} : {attendance:"none"})}
+        return {...publicState(s),attendanceRecords:guests.map(g=>g ? {name:g.name,attendance:g.waiting?"waitlisted":"confirmed",...groupGuestStatus(s,g)} : {attendance:"none"})}
       }
       if (op === "party_status") {
         if (!Object.hasOwn(partyStatuses,data.value)) return {error:"Unknown party status."}
@@ -432,7 +474,7 @@ async function notifyNewRsvp(env,result) {
     ...(result.title && result.title !== "Welcome" ? [`Event: ${result.title}`] : []),
     `Guest: ${guest.name}`,
     `Telegram: ${guest.telegram || "Not provided"}`,
-    `Group invite requested: ${guest.groupOptIn ? "Yes" : "No"}`,
+    `Telegram group chat invite requested: ${guest.groupOptIn ? "Yes" : "No"}`,
     `Role preferences: ${validatedRoles(guest.rolePreferences)?.join(", ") || "Not provided"}`,
     "",
     `Confirmed attendees (including Ruff): ${result.confirmed}`,
@@ -461,7 +503,7 @@ async function notifyCancellation(env,result) {
   const heading = count === 1 ? "❌ Ruff Party - RSVP canceled" : `❌ Ruff Party - ${count} RSVPs canceled`
   const lines = [
     ...(result.title && result.title !== "Welcome" ? [`Event: ${result.title}`,""] : []),
-    ...result.canceledGuests.map(g=>`${g.crewNumber && result.crewStatus?.before > 1 ? `Crew guest #${g.crewNumber}: ` : ""}${g.name}${g.telegram ? ` (${g.telegram})` : ""} - Cancelled (previously ${g.waiting ? "waitlisted" : "confirmed"})`),
+    ...result.canceledGuests.map(g=>`${g.crewNumber && result.crewStatus?.before > 1 ? `Crew guest #${g.crewNumber}: ` : ""}${g.name}${g.telegram ? ` (${g.telegram})` : ""} - Cancelled (previously ${g.waiting ? "waitlisted" : "confirmed"})${g.groupApproved ? " — group access approved previously; review membership manually" : ""}`),
     ...(result.crewStatus ? [
       "",
       result.crewStatus.remaining.length ? `👥 Partial crew cancellation - ${result.crewStatus.remaining.length} of ${result.crewStatus.before} RSVPs remain` : result.crewStatus.before > 1 ? "❌ Full crew cancellation - no guests from this crew are still RSVPed." : "No RSVPs remain in this browser.",
@@ -512,9 +554,9 @@ export async function publicEvent(request, env, ctx) {
     }
     let data
     try { data = JSON.parse(body + decoder.decode()) } catch { return json({ error: "Invalid request." }, 400) }
-    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel"].includes(data.action)) return json({ error: "Invalid action." }, 400)
-    if (data.action.startsWith("attendance_group_") && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
-    if (["attendance_status","attendance_cancel"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
+    if (!data || !["visit", "rsvp", "attendance_status", "attendance_cancel", "attendance_group_status", "attendance_group_cancel", "attendance_group_opt_in"].includes(data.action)) return json({ error: "Invalid action." }, 400)
+    if (["attendance_group_status","attendance_group_cancel"].includes(data.action) && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
+    if (["attendance_status","attendance_cancel","attendance_group_opt_in"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
     const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, receipt:data.receipt, receipts:data.receipts, crewReceipts:data.crewReceipts, public:true })
     if (partyCredentials(env) && ((data.action === "rsvp" && result.newGuest) || (["attendance_cancel","attendance_group_cancel"].includes(data.action) && result.canceledGuests?.length))) {
       const notification = data.action === "rsvp" ? notifyNewRsvp(env,result) : notifyCancellation(env,result)
@@ -598,7 +640,7 @@ function eventSection(section) {
     guests: ["👥 Guests & check-in",keyboard(
       [eventButton("📋 Guest list & check-in","ew:guests:0")],
       [eventButton("📊 Preference breakdown","ew:preferences")],
-      [eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")],
+      [eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Add to Telegram group chat","ew:group")],
       [backButton()]
     )],
     admin: ["⚙️ Admin & archive\n\nReset actions require confirmation.",keyboard(
@@ -682,7 +724,24 @@ async function sendFieldDraft(send, chatId, draft) {
 
 function guestLine(guest, number, includePreferences = false) {
   const roles = includePreferences ? validatedRoles(guest.rolePreferences) : null
-  return `#${number}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (group invite requested)" : " (contact only)"}` : ""}${guest.waiting ? " [waitlisted]" : guest.checkedIn ? " [checked in]" : ""}${roles?.length ? `\n   Preferences: ${roles.join(", ")}` : ""}`
+  return `#${number}  ${guest.name}${guest.telegram ? ` - ${guest.telegram}${guest.groupOptIn ? " (Telegram group chat invite requested)" : " (contact only)"}` : ""}${guest.waiting ? " [waitlisted]" : guest.checkedIn ? " [checked in]" : ""}${guest.groupRequest ? ` [Group: ${guest.groupRequest.status}]` : ""}${roles?.length ? `\n   Preferences: ${roles.join(", ")}` : ""}`
+}
+
+async function sendGroupPage(env,send,chatId,requestedPage=0) {
+  const s=await eventCall(env,"owner"), roster=numberedRoster(s)
+  const guests=confirmedGuests(s).filter(g=>g.groupOptIn && g.telegram)
+  const pages=Math.max(1,Math.ceil(guests.length/GUEST_PAGE_SIZE)), page=Math.min(requestedPage,pages-1)
+  const slice=guests.slice(page*GUEST_PAGE_SIZE,(page+1)*GUEST_PAGE_SIZE)
+  const lines=[`Guests requesting to join the Telegram group chat: ${guests.length}`,s.groupChat?"Group connected — approve or deny requests here.":"Group not connected. Add the bot as an administrator in your private group, then send /event_connect in that group.",`Awaiting guest: ${guests.filter(g=>!g.groupRequest).length} | Pending approval: ${guests.filter(g=>g.groupRequest?.status==="pending").length} | Approved: ${guests.filter(g=>g.groupRequest?.status==="approved").length} | Denied: ${guests.filter(g=>g.groupRequest?.status==="denied").length}`]
+  const rows=[]
+  if(!guests.length) lines.push("No confirmed guests have requested a Telegram group chat invitation yet.")
+  for(const g of slice){
+    const n=roster.indexOf(g)+1;lines.push(guestLine(g,n))
+    if(g.groupRequest?.status==="pending")rows.push([eventButton(`✅ Add #${n}`,`ew:join:approve:${g.groupRequest.token}`),eventButton(`❌ Deny #${n}`,`ew:join:deny:${g.groupRequest.token}`)])
+  }
+  if(pages>1){lines.push(`Page ${page+1} of ${pages}`); const nav=[];if(page>0)nav.push(eventButton("Previous",`ew:group:${page-1}`));if(page+1<pages)nav.push(eventButton("Next",`ew:group:${page+1}`));rows.push(nav)}
+  rows.push([eventButton("⚙️ Enable join requests","ew:group_enable")],[eventButton("👥 Guests menu","ew:section:guests"),backButton()])
+  await send(chatId,lines.join("\n\n"),keyboard(...rows));return true
 }
 
 async function sendPreferenceBreakdown(env,send,chatId) {
@@ -722,7 +781,7 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
   if (page + 1 < pages) nav.push({ text: "Next ➡️", callback_data: `ew:guests:${page + 1}` })
   if (nav.length) rows.push(nav)
   rows.push([eventButton("📊 Preference breakdown","ew:preferences")])
-  rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Group invitations","ew:group")])
+  rows.push([eventButton("➕ Add guest","ew:field:add"),eventButton("💬 Add to Telegram group chat","ew:group")])
   rows.push([eventButton("👥 Guests menu","ew:section:guests"),backButton()])
   await send(chatId, `Confirmed attendees: ${confirmedCount(s)}${pages > 1 ? ` (page ${page + 1} of ${pages})` : ""}\nWaitlisted: ${waitlistedGuests(s).length}\nGuests checked in: ${confirmedGuests(s).filter(g=>g.checkedIn).length}\n\nRuff — host (always included)${guests.length ? `\n${guests.map((g,i)=>guestLine(g,page*GUEST_PAGE_SIZE+i+1,true)).join("\n")}` : "\nNo other confirmed guests yet."}`, { inline_keyboard: rows })
   return true
@@ -749,7 +808,28 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     return true
   }
   if (callback === "ew:status") return handleEventCommand("/event_status", env, send, chatId)
-  if (callback === "ew:group") return handleEventCommand("/event_group", env, send, chatId)
+  if (callback === "ew:group") return sendGroupPage(env,send,chatId)
+  const groupPage=/^ew:group:(\d+)$/.exec(callback)
+  if(groupPage)return sendGroupPage(env,send,chatId,Number(groupPage[1]))
+  if(callback === "ew:group_enable") {
+    const credentials=partyCredentials(env)
+    if(!credentials){await send(chatId,"Dedicated party bot credentials are not configured.");return true}
+    try{await createTelegram(credentials).enablePartyJoinRequests();await send(chatId,"✅ Join-request updates enabled. Add this bot as a group administrator with invite permissions, then send /event_connect in your private group.")}
+    catch{await send(chatId,"Could not enable Telegram join-request updates. Try again later.")}
+    return true
+  }
+  const joinDecision=/^ew:join:(approve|deny):([a-f0-9-]{36})$/.exec(callback)
+  if(joinDecision){
+    const credentials=partyCredentials(env),approve=joinDecision[1]==="approve",token=joinDecision[2]
+    if(!credentials){await send(chatId,"Party bot not configured.");return true}
+    const claim=await eventCall(env,"group_decision_start",{token,approve})
+    if(claim.error){await send(chatId,claim.error);return true}
+    let success=false
+    try{await createTelegram(credentials).decideGroupRequest(claim.chatId,claim.userId,approve);success=true}catch{}
+    const saved=await eventCall(env,"group_decision_finish",{token,approve,success})
+    await send(chatId,saved.error || (success ? `${approve?"✅ Approved":"❌ Denied"} group access for ${claim.name}.` : "Telegram could not process the request. It remains pending; check the group and retry."),keyboard([eventButton("👥 Group requests","ew:group")]))
+    return true
+  }
   if (callback === "ew:preferences") return sendPreferenceBreakdown(env,send,chatId)
   if (callback === "ew:controls") return sendControls(env,send,chatId)
   if (callback === "ew:room_menu") return handleEventCommand("/event_room_visibility",env,send,chatId)
@@ -917,18 +997,7 @@ export async function handleEventCommand(message, env, send, chatId) {
     }
     case "/event_guests": return sendGuestPage(env, send, chatId)
     case "/event_preferences": return sendPreferenceBreakdown(env,send,chatId)
-    case "/event_group": {
-      const s = await eventCall(env, "owner")
-      const roster = numberedRoster(s), guests = confirmedGuests(s).filter(g => g.groupOptIn === true && g.telegram)
-      const heading = "Attendee group invitation requests"
-      let page = `${heading}: ${guests.length}\n`
-      for (const guest of guests) {
-        const line = `\n${guestLine(guest,roster.findIndex(g=>g.id===guest.id)+1)}`
-        if (page.length + line.length > 3800) { await send(chatId, page); page = `${heading} (continued)\n` }
-        page += line
-      }
-      await send(chatId, page, keyboard([eventButton("👥 Guests menu","ew:section:guests"),backButton()])); return true
-    }
+    case "/event_group": return sendGroupPage(env,send,chatId)
     case "/event_remove":
       if (!arg) return sendGuestPage(env, send, chatId)
       if (!/^\d+$/.test(arg)) { await send(chatId, "Use /event_remove ID from /event_guests."); return true }

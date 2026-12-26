@@ -25,11 +25,14 @@ function log(text, keyboard = [], kind = "bot") {
   if (messages.length > 200) messages.shift()
 }
 // Only the fake Telegram endpoint is allowed. Even geocoding is disabled in the preview.
+const demoGroup={id:-10012345,type:"supergroup"}, demoInvite="https://t.me/+local_preview_only"
+const demoUsers=new Map()
 globalThis.fetch = async (url,init) => {
-  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery)$/)?.[1]
+  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|setWebhook|createChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
   if (!method) throw new Error("External requests disabled in local preview")
   const body = JSON.parse(init.body)
   if (method === "sendMessage") log(body.text,body.reply_markup?.inline_keyboard || [])
+  else if (method === "createChatInviteLink") return Response.json({ok:true,result:{invite_link:demoInvite,creates_join_request:true}})
   else if (body.text) log(body.text,[],"notice")
   return Response.json({ok:true,result:{message_id:messageId}})
 }
@@ -70,7 +73,12 @@ async function handleRequest(req,res){
       const input=JSON.parse(await bodyText(req))
       let update
       if (typeof input.text === "string" && input.text.trim()) {
-        log(input.text,[],"user"); update={message:{chat:localChat,from:sender,text:input.text}}
+        log(input.text,[],"user")
+        const previewJoin=/^\/preview_join\s+@?([A-Za-z0-9_]{1,32})$/.exec(input.text)
+        if(previewJoin){
+          const username=previewJoin[1].toLowerCase();if(!demoUsers.has(username))demoUsers.set(username,1000+demoUsers.size)
+          update={chat_join_request:{chat:demoGroup,from:{id:demoUsers.get(username),username},invite_link:{invite_link:demoInvite}}}
+        }else update={message:{chat:input.text.trim()==="/event_connect"?demoGroup:localChat,from:sender,text:input.text}}
       } else if (typeof input.callback === "string" && Number.isSafeInteger(input.id)) {
         const message=messages.find(m=>m.id===input.id)
         const button=message?.keyboard.flat().find(b=>b.callback_data===input.callback)
@@ -89,6 +97,7 @@ async function handleRequest(req,res){
       } else if (path === "/js/event-welcome.js") {
         // The copy-link button must copy the local test URL rather than the live invitation.
         body=body.toString().replaceAll("https://ruffthe.dog/ruffparty/",`${origin}/ruffparty/`)
+        body=body.replace('const groupDestination = url => url;', 'const groupDestination = url => "/_preview/";')
       }
       return reply(res,200,body,type)
     }
@@ -120,6 +129,17 @@ async function selfTest(){
   assert.equal(JSON.parse(cancellation.text).confirmed,3)
   assert.match(messages.at(-1).text,/Partial crew cancellation/)
   assert.match(messages.at(-1).text,/Crew guest #3: Test 3 - Still coming/)
+  assert.equal((await call("/_preview/bot",{text:"/event_connect"})).status,200)
+  const groupReceipt=randomUUID()
+  await call(EVENT_API,{action:"rsvp",name:"Group test",telegram:"@localguest",receipt:groupReceipt})
+  const groupOptIn=await call(EVENT_API,{action:"attendance_group_opt_in",receipt:groupReceipt})
+  assert.equal(JSON.parse(groupOptIn.text).attendanceRecords[0].groupJoinStatus,"awaiting")
+  assert.equal((await call("/_preview/bot",{text:"/preview_join @localguest"})).status,200)
+  const request=messages.at(-1), approve=request.keyboard.flat().find(b=>b.callback_data?.startsWith("ew:join:approve:"))
+  assert.ok(approve)
+  assert.equal((await call("/_preview/bot",{id:request.id,callback:approve.callback_data})).status,200)
+  const groupStatus=await call(EVENT_API,{action:"attendance_group_status",receipts:[groupReceipt]})
+  assert.equal(JSON.parse(groupStatus.text).attendanceRecords[0].groupJoinStatus,"approved")
   console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts.")
 }
 

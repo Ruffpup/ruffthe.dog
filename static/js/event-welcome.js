@@ -27,9 +27,11 @@ function updateReceipts(add = [], remove = []) {
   } catch { storageAvailable = false; }
 }
 receipts = readReceipts() ?? [];
+const validGroupInvite = url => typeof url === "string" && /^https:\/\/t\.me\/(?:\+|joinchat\/)[A-Za-z0-9_-]+$/.test(url);
+const groupDestination = url => url;
 function renderRegistrationList() {
   const list = $("registered-guests");
-  const signature = JSON.stringify(records.map(r=>[r.receipt,r.name,r.attendance]));
+  const signature = JSON.stringify(records.map(r=>[r.receipt,r.name,r.attendance,r.groupJoinStatus,r.groupInvite]));
   if (registrationSignature !== signature) {
     list.replaceChildren();
     for (const record of records) {
@@ -40,6 +42,18 @@ function renderRegistrationList() {
       status.textContent = record.attendance === "confirmed" ? "Confirmed" : "Waitlisted — check back for updates";
       status.className = record.attendance === "confirmed" ? "registration-confirmed" : "muted";
       info.append(name,status);
+      if (record.groupJoinStatus === "available") {
+        const join=document.createElement("button");join.type="button";join.textContent="Join Telegram group chat";join.className="group-join-link";
+        join.setAttribute("aria-label",`Join Telegram group chat for ${record.name}`);
+        join.addEventListener("click",()=>joinGroup(record));info.append(join);
+      } else if (record.groupJoinStatus) {
+        const joinStatus=document.createElement("small");
+        joinStatus.textContent=({needs_username:"To join the Telegram group, contact the host with your Telegram username.",awaiting:"Open Telegram using this guest's own account.",pending:"Telegram group chat: awaiting host approval",processing:"Telegram group chat: awaiting host approval",approved:"Telegram group chat: approved",denied:"Telegram group chat: request denied"})[record.groupJoinStatus] || "";
+        info.append(joinStatus);
+        if(record.groupJoinStatus === "awaiting" && validGroupInvite(record.groupInvite)){
+          const link=document.createElement("a");link.href=groupDestination(record.groupInvite);link.target="_blank";link.rel="noopener noreferrer";link.textContent="Join Telegram group chat";link.className="group-join-link";info.append(link);
+        }
+      }
       const cancel = document.createElement("button");
       cancel.type = "button"; cancel.className = "cancel-guest";
       cancel.textContent = "Cancel RSVP";
@@ -51,6 +65,19 @@ function renderRegistrationList() {
     registrationSignature = signature;
   }
   for (const button of list.querySelectorAll("button")) button.disabled = busy || refreshing;
+}
+async function joinGroup(record) {
+  if(busy || refreshing)return;
+  busy=true;renderAttendance();
+  try {
+    const result=await request({action:"attendance_group_opt_in",receipt:record.receipt});
+    const guest=result.attendanceRecords?.[0];
+    if(!guest || guest.attendance!=="confirmed")throw new Error("Unable to join the Telegram group chat.");
+    records=records.map(r=>r.receipt===record.receipt?{...guest,receipt:r.receipt}:r);
+    render(result);
+    if(guest.groupJoinStatus==="awaiting" && validGroupInvite(guest.groupInvite))window.location.assign(groupDestination(guest.groupInvite));
+  }catch(error){$("rsvp-status").textContent=error.message || "Unable to join. Please try again.";}
+  finally{busy=false;renderAttendance();void refresh();}
 }
 function renderAttendance() {
   if (!latest) return;
@@ -193,13 +220,7 @@ async function refresh() {
   } catch { $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
   finally {refreshing=false;renderAttendance();}
 }
-const telegramInput = $("guest-telegram"), groupInput = $("guest-group");
-function syncGroupOptIn() {
-  groupInput.disabled = !telegramInput.value.trim() || !telegramInput.validity.valid;
-  if (groupInput.disabled) groupInput.checked = false;
-}
-telegramInput.addEventListener("input", syncGroupOptIn);
-syncGroupOptIn();
+const telegramInput = $("guest-telegram");
 $("copy-event-link").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText("https://ruffthe.dog/ruffparty/");
@@ -221,7 +242,7 @@ $("rsvp-form").addEventListener("submit", async event => {
   updateReceipts([receipt]);
   busy = true; renderAttendance();
   try {
-    const result = await request({ action: "rsvp", receipt, name, telegram: telegramInput.value.trim(), groupOptIn: !groupInput.disabled && groupInput.checked, rolePreferences });
+    const result = await request({ action: "rsvp", receipt, name, telegram: telegramInput.value.trim(), rolePreferences });
     if (result.attendance === "host") {
       updateReceipts([],[receipt]);
       $("rsvp-status").textContent = "Ruff is already included as host.";
@@ -232,7 +253,6 @@ $("rsvp-form").addEventListener("submit", async event => {
     addingGuest = false;
     render(result);
     $("rsvp-form").reset();
-    syncGroupOptIn();
   } catch (error) {
     if (error.status === 400) updateReceipts([],[receipt]);
     $("rsvp-status").textContent = error.message || "Unable to confirm. Try again.";
@@ -242,14 +262,12 @@ $("register-another").addEventListener("click",()=>{
   addingGuest = true;
   $("rsvp-status").textContent = "";
   $("rsvp-form").reset();
-  syncGroupOptIn();
   renderAttendance();
   $("guest-name").focus();
 });
 $("cancel-add-guest").addEventListener("click",()=>{
   addingGuest = false;
   $("rsvp-form").reset();
-  syncGroupOptIn();
   renderAttendance();
 });
 async function cancelRegistrations(keys, prompt) {

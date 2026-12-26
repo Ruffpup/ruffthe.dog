@@ -1,6 +1,6 @@
 import { authorizeRequest, partyCredentials, PARTY_WEBHOOK_PREFIX } from "./auth.js"
 import { createTelegram } from "./telegram.js"
-import { handleEventCommand, handleEventCallback } from "./event-welcome.js"
+import { eventCall, handleEventCommand, handleEventCallback } from "./event-welcome.js"
 
 export async function partyWebhook(request, env) {
   const credentials = partyCredentials(env)
@@ -12,9 +12,28 @@ export async function partyWebhook(request, env) {
   if (!update || typeof update !== "object" || Array.isArray(update) || (update.message && update.callback_query)) {
     return new Response("Invalid update", {status:400})
   }
-  const { sendMessage, answerCallback } = createTelegram(credentials)
+  const telegram = createTelegram(credentials)
+  const { sendMessage, answerCallback } = telegram
   try {
     const message = update.message, callback = update.callback_query
+    if (update.chat_join_request && !message && !callback) {
+      const join=update.chat_join_request
+      if (!["group","supergroup"].includes(join.chat?.type) || join.from?.is_bot || !Number.isSafeInteger(join.from?.id)) return new Response("ok")
+      const result=await eventCall(env,"group_request",{chatId:join.chat.id,invite:join.invite_link?.invite_link,userId:join.from.id,username:join.from.username})
+      if (result.decline) await telegram.decideGroupRequest(join.chat.id,join.from.id,false)
+      else if (result.token) await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,`👥 Telegram group join request\n\nGuest #${result.number}: ${result.name} (${result.telegram}) has requested to join the event group chat.\n\nApprove only if you recognize this RSVP.`,{inline_keyboard:[[{text:"✅ Add to group",callback_data:`ew:join:approve:${result.token}`},{text:"❌ Deny",callback_data:`ew:join:deny:${result.token}`}],[{text:"👥 Group requests",callback_data:"ew:group"}]]})
+      return new Response("ok")
+    }
+    if (message && /^[\/]event_connect(?:@\w+)?\s*$/i.test(message.text||"") && ["group","supergroup"].includes(message.chat?.type) && message.from?.id === credentials.TELEGRAM_ALLOWED_CHAT_ID) {
+      const s=await eventCall(env,"owner")
+      if (s.groupChat) { await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,"An event group is already connected. Archive this event before connecting another group."); return new Response("ok") }
+      try {
+        const invite=await telegram.createGroupInvite(message.chat.id)
+        const result=await eventCall(env,"group_configure",{chatId:message.chat.id,invite:invite.result?.invite_link})
+        await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,result.error||"✅ Event group connected. Confirmed guests who opt in can request to join; you approve or deny each request.")
+      } catch { await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,"Couldn't connect the event group. Make sure the bot is an administrator with permission to invite users.") }
+      return new Response("ok")
+    }
     if (message && !auth.isOwner(message.chat,message.from)) return new Response("Forbidden",{status:403})
     if (callback) {
       if (!auth.isOwner(callback.message?.chat,callback.from) ||

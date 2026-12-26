@@ -14,6 +14,66 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("connects an owner-authorized group and requires manual approval of matching join requests",async()=>{
+    const {env}=harness();configureParty(env)
+    const invite="https://t.me/+test_invite",chat={id:-100123,type:"supergroup"}
+    const calls=[]
+    vi.stubGlobal("fetch",vi.fn(async(url,init)=>{
+      const method=String(url).split("/").at(-1),body=JSON.parse(init.body);calls.push({method,body})
+      return Response.json({ok:true,result:method==="createChatInviteLink"?{invite_link:invite}:true})
+    }))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env)
+    const post=async data=>(await (await worker.fetch(request(data),env)).json())
+    const ownerChat={id:42,type:"private"},owner={id:42}
+    const join=(username,userId,group=chat,link=invite)=>hook({chat_join_request:{chat:group,from:{id:userId,username},invite_link:{invite_link:link}}})
+    const click=data=>hook({callback_query:{id:crypto.randomUUID(),data,from:owner,message:{chat:ownerChat,message_id:1}}})
+    try{
+      expect((await hook({message:{chat,from:{id:99},text:"/event_connect"}})).status).toBe(403)
+      await click("ew:group_enable")
+      expect(calls.find(c=>c.method==="setWebhook").body.allowed_updates).toContain("chat_join_request")
+      expect((await hook({message:{chat,from:owner,text:"/event_connect"}})).status).toBe(200)
+      expect(calls.find(c=>c.method==="createChatInviteLink").body).toMatchObject({chat_id:chat.id,creates_join_request:true})
+      const receipts=Array.from({length:3},()=>crypto.randomUUID())
+      for(let i=0;i<3;i++)await post({action:"rsvp",name:`Guest ${i+1}`,telegram:`@guest${i+1}`,receipt:receipts[i]})
+      const status=await post({action:"attendance_group_status",receipts})
+      expect(status.attendanceRecords[0]).toMatchObject({groupJoinStatus:"available"})
+      expect(status.attendanceRecords[0]).not.toHaveProperty("groupInvite")
+      expect(status.attendanceRecords[2]).not.toHaveProperty("groupInvite")
+      const opted=await post({action:"attendance_group_opt_in",receipt:receipts[0]})
+      expect(opted.attendanceRecords[0]).toMatchObject({groupJoinStatus:"awaiting",groupInvite:invite})
+      expect((await eventCall(env,"owner")).guests.map(g=>g.groupOptIn)).toEqual([true,false,false])
+      expect((await post({action:"attendance_group_opt_in",receipt:crypto.randomUUID()}))).toHaveProperty("error")
+      expect(JSON.stringify(await (await worker.fetch(request(),env)).json())).not.toContain(invite)
+      calls.length=0
+      await join("guest1",111,{id:-100999,type:"supergroup"});expect(calls).toEqual([])
+      await join("unknown",333);expect(calls.map(c=>c.method)).toEqual(["declineChatJoinRequest"])
+      calls.length=0
+      await join("Guest1",111);await join("guest1",111)
+      expect(calls.map(c=>c.method)).toEqual(["sendMessage"])
+      const approve=calls[0].body.reply_markup.inline_keyboard[0][0].callback_data
+      expect((await hook({callback_query:{id:"unauthorized",data:approve,from:{id:99},message:{chat:ownerChat,message_id:1}}})).status).toBe(403)
+      expect((await post({action:"attendance_group_status",receipts:[receipts[0]]})).attendanceRecords[0]).toMatchObject({groupJoinStatus:"pending"})
+      expect((await worker.fetch(request({action:"group_decision_start",token:approve.split(":").at(-1),approve:true}),env)).status).toBe(400)
+      await click(approve);await click(approve)
+      expect(calls.filter(c=>c.method==="approveChatJoinRequest")).toEqual([{method:"approveChatJoinRequest",body:{chat_id:chat.id,user_id:111}}])
+      expect((await post({action:"attendance_group_status",receipts:[receipts[0]]})).attendanceRecords[0]).toMatchObject({groupJoinStatus:"approved"})
+      await post({action:"attendance_group_opt_in",receipt:receipts[1]})
+      await join("guest2",222)
+      const deny=calls.filter(c=>c.method==="sendMessage").at(-1).body.reply_markup.inline_keyboard[0][1].callback_data
+      await click(deny)
+      expect((await post({action:"attendance_group_status",receipts:[receipts[1]]})).attendanceRecords[0]).toMatchObject({groupJoinStatus:"denied"})
+      expect((await post({action:"attendance_group_opt_in",receipt:receipts[1]})).attendanceRecords[0]).not.toHaveProperty("groupInvite")
+      const canceledReceipt=crypto.randomUUID()
+      await post({action:"rsvp",name:"Cancelled guest",telegram:"@cancelme",groupOptIn:true,receipt:canceledReceipt})
+      await join("cancelme",444)
+      const oldApprove=calls.filter(c=>c.method==="sendMessage").at(-1).body.reply_markup.inline_keyboard[0][0].callback_data
+      await post({action:"attendance_group_cancel",receipts:[canceledReceipt]})
+      await click(oldApprove)
+      expect(calls.filter(c=>c.method==="approveChatJoinRequest")).toHaveLength(1)
+      const prompt=await eventCall(env,"admin_prompt",{kind:"archive"});await eventCall(env,"admin_confirm",{token:prompt.token})
+      expect((await eventCall(env,"owner")).groupChat).toBeNull()
+    }finally{vi.unstubAllGlobals()}
+  })
   it("distinguishes partial and full browser crew cancellations without exposing the crew in public responses", async () => {
     const {env}=harness(); configureParty(env)
     const fetchMock=vi.fn(async()=>Response.json({ok:true}))
@@ -279,7 +339,7 @@ describe("independent event welcome", () => {
       expect(notification.chat_id).toBe(42)
       expect(notification.text).toContain("Guest One")
       expect(notification.text).toContain("@guest1")
-      expect(notification.text).toContain("Group invite requested: Yes")
+      expect(notification.text).toContain("Telegram group chat invite requested: Yes")
       expect(JSON.parse(fetchMock.mock.calls[1][1].body).text).toContain("New waitlist RSVP")
       fetchMock.mockRejectedValueOnce(new Error("simulated Telegram outage"))
       const third=await post({action:"rsvp",name:"Saved during outage",receipt:crypto.randomUUID()})
@@ -409,7 +469,7 @@ describe("independent event welcome", () => {
     ])
     await handleEventCommand("/event_guests",env,send,42)
     expect(send.mock.calls[0][1]).toContain("@ContactPup (contact only)")
-    expect(send.mock.calls[0][1]).toContain("@GroupPup (group invite requested)")
+    expect(send.mock.calls[0][1]).toContain("@GroupPup (Telegram group chat invite requested)")
     await handleEventCommand("/event_group",env,send,42)
     expect(send.mock.calls[1][1]).toContain("@GroupPup")
     expect(send.mock.calls[1][1]).not.toContain("@ContactPup")

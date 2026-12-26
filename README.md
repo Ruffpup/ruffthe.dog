@@ -48,6 +48,9 @@ Open `http://127.0.0.1:8788/ruffparty/` for the guest page and
 Type `/event` in the simulated chat to test commands and inline buttons; RSVP
 or cancel on the guest page to see notifications. Refresh after editing the
 page or JavaScript; Node watch mode restarts when imported Worker code changes.
+To simulate a group connection, send `/event_connect` in the preview chat.
+After an RSVP with a Telegram username, click Join Telegram group chat for that guest, then send `/preview_join @handle` with that guest's handle,
+then click Add or Deny. The preview cannot join a real Telegram group.
 This uses the real event logic with temporary in-memory storage and a fake
 Telegram API. No real event records or bots are touched. It is not a full
 Cloudflare or Telegram emulator: geocoding and external Worker requests are
@@ -128,7 +131,7 @@ In your new private Ruff Party bot chat, use:
 | `/event_message Welcome text` | Update body copy (`-` clears it) |
 | `/event_guests` | Manage confirmed guests and the waitlist; check in, undo check-in, remove, or add guests |
 | `/event_preferences` | View private exact-combination preference totals for confirmed and waitlisted guests |
-| `/event_group` | View only guests who opted in to an attendee Telegram group invitation (manual invitations) |
+| `/event_group` | Configure and view opted-in guests' Telegram group requests, and approve or deny pending requests |
 | `/event_add Pup Name` | Manually confirm a guest |
 | `/event_remove 2` | Prompt to remove the guest currently displayed as number 2 |
 | `/event_clear_guests` | Prompt to clear all confirmed and waitlisted guests and their optional contact details |
@@ -149,9 +152,32 @@ The compact `/event` dashboard shows private counts and current status. Its emoj
 
 The welcome-text editor accepts up to 16,000 characters across multiple Telegram messages. Paragraph breaks and emoji are preserved; separate messages are joined with a blank line. Review, undo the last part, continue editing, clear, or cancel before saving. Long previews are split into Telegram-sized messages.
 
-RSVPs may include an optional Telegram username for event questions. The group-invitation checkbox is separate, unchecked by default, and requires a username. Neither field is required to confirm attendance. Guests may also voluntarily select any combination of Top, Bottom, Vers, and Side, or leave all unchecked. These choices are stored in the guest record, displayed in the owner-only guest list and private RSVP notifications, excluded from the public API and group-invitation list, and removed when the RSVP is removed, canceled, cleared, or archived. Existing RSVPs without role preferences remain valid. The private Preference breakdown screen and new RSVP notifications show mutually exclusive combination totals (such as Top/Vers), with one entry per guest and a Not provided bucket. Confirmed and waitlisted guests are tallied separately, and Ruff is counted separately as host. Contact details and group preferences are never returned by the public API; the host can view them through the owner-only Telegram commands above. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; the host can remove a record if the guest requests a new RSVP.
+RSVPs may include an optional Telegram username for event questions. The Join Telegram group chat button appears after a confirmed RSVP with a username when a group is connected. Clicking it opts in only that guest; each guest must use their own Telegram account. Existing checkbox opt-ins remain valid. Neither field is required to confirm attendance. Guests may also voluntarily select any combination of Top, Bottom, Vers, and Side, or leave all unchecked. These choices are stored in the guest record, displayed in the owner-only guest list and private RSVP notifications, excluded from the public API and group-invitation list, and removed when the RSVP is removed, canceled, cleared, or archived. Existing RSVPs without role preferences remain valid. The private Preference breakdown screen and new RSVP notifications show mutually exclusive combination totals (such as Top/Vers), with one entry per guest and a Not provided bucket. Confirmed and waitlisted guests are tallied separately, and Ruff is counted separately as host. Contact details and group preferences are never returned by the public API; the host can view them through the owner-only Telegram commands above. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; the host can remove a record if the guest requests a new RSVP.
 
 The welcome page prominently asks guests to bookmark it and return on the event day (showing the configured date when available) to check the latest party status, location and room details. A Copy event link button copies the canonical URL; guests use their browser's own bookmark feature. A second reminder remains visible after they RSVP.
+
+### Private Telegram attendee group
+
+Create a private Telegram group and add the dedicated Ruff Party bot as an
+administrator with permission to invite users. Open `/event_group` in the
+bot's private chat and click **Enable join requests** once to subscribe the
+existing webhook to join requests without changing credentials. Then type
+`/event_connect` in the actual private group as yourself (not anonymously).
+The bot creates a join-request-only invitation link, associated with this
+event, rather than requiring you to paste an ordinary group link. Only one
+group is supported per event; archiving resets the association.
+
+Confirmed guests with a Telegram handle can click the receipt-gated Join Telegram group chat button on the guest page. The guest must initiate the join request in Telegram.
+Requests using the bot-created link must match an eligible RSVP's Telegram
+username; other requests using that link are declined silently. Matching
+requests appear only in the owner's private bot chat with Add and Deny
+buttons. Duplicate requests do not generate repeat alerts. No one is
+automatically admitted. Approval status is tracked privately and shown to the
+receipt holder, not public visitors. The status records decisions made through
+this bot, not external/manual group membership changes. If an approved RSVP
+cancels, the owner receives a reminder to review group membership manually.
+Revoke the old group invite link in Telegram when finishing the event; the
+archive does not remove members or revoke Telegram links automatically.
 
 The confirmed attendee count always includes Ruff as host. The host appears on the private roster without a remove button and is not double-counted if the RSVP uses Ruff or the host's Telegram handle. Remove and reset buttons require a separate confirmation that expires after five minutes. Clear all guests removes guest names, contact details, and group preferences, but preserves Ruff's automatic host count (one) and the visit count. Clear all visits removes the event's visit receipts and resets its counter to zero, but preserves the guest list. A page that is already open continues to poll without adding a visit; loading or refreshing the page after resetting can record a new visit. Both actions preserve the welcome text, date, time, location, room, map and all Ruff Beacon data.
 

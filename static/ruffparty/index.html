@@ -15,7 +15,7 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=11"></script>
+  <script defer src="/js/event-welcome.js?v=13"></script>
   <style>
     :root { color-scheme: light; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; --page: #f5f5f5; --ink: #334155; --nav: #334155; --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa; background: var(--page); color: var(--ink); }
     :root.dark { color-scheme: dark; --page: #262626; --ink: #f8f4ef; --nav: #94a3b8; --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515; }
@@ -93,6 +93,7 @@
     .registration strong, .registration small { display: block; }
     .registration small { margin-top: 4px; line-height: 1.4; }
     .registration-confirmed { color: var(--accent); font-weight: 700; }
+    .registration .group-join-link { display: inline-block; width: auto; margin: 8px 0 0; color: #222; background: #ffcf44; border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: .9rem; text-decoration: none; }
     .registration .cancel-guest { width: auto; margin: 0; flex-shrink: 0; padding: 8px 10px; font-size: .85rem; background: transparent; border: 1px solid #777; color: var(--ink); }
     #cancel-all-rsvps, #cancel-add-guest { background: transparent; border: 1px solid #777; color: var(--ink); }
     #registration-manager { margin-bottom: 16px; }
@@ -212,8 +213,7 @@
             <label class="role-option"><input type="checkbox" name="rolePreferences" value="Side">Side</label>
           </div>
         </fieldset>
-        <label class="opt-in"><input type="checkbox" id="guest-group" name="groupOptIn" disabled> <span>I'd like an invitation to the Telegram group to get to know other attendees.</span></label>
-        <small>Provide a Telegram username to request an invitation. Both options are voluntary. Your Telegram username and role preferences are visible only to the host; names and RSVP statuses for registrations made in this browser are visible to anyone who uses it. Other visitors only see the attendee count (including the host).</small>
+        <small>Providing a Telegram username is optional. If you'd like to join the group chat, enter your own Telegram username and use the Join Telegram group chat button after confirming your RSVP. Each guest requests access with their own Telegram account. Your Telegram username and role preferences are visible only to the host; names, RSVP statuses and any available Telegram group invitation links for RSVPs made in this browser are visible to anyone who uses it. Other visitors only see the attendee count (including the host).</small>
         <button type="submit" id="rsvp-button" disabled>Count me in</button>
         <button type="button" id="cancel-add-guest" hidden>Cancel adding a guest</button>
       </form>
