@@ -4,17 +4,20 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
-import { EventWelcomeState, EVENT_API, publicEvent } from "../ruff-telegram-worker/src/event-welcome.js"
+import { EventWelcomeState, EVENT_API } from "../ruff-telegram-worker/src/event-welcome.js"
+import { routedEventApi, routedEventPage } from "../ruff-telegram-worker/src/event-routing.js"
+import { LEGACY_EVENT_ID, API_PREFIX, registryCall } from "../ruff-telegram-worker/src/event-registry.js"
 import { partyWebhook } from "../ruff-telegram-worker/src/party-bot.js"
 
 const port = Number(process.env.PARTY_PREVIEW_PORT || 8788)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid PARTY_PREVIEW_PORT")
 const origin = `http://127.0.0.1:${port}`
-const db = new Map([["event", {title:"Ruff Party — LOCAL TEST",message:"Welcome to the local preview! 🐾\n\nAll RSVPs here are test data.",location:"Demo hotel",address:"Example address",room:"TEST",roomReleased:true,schedule:{start:1200,end:null}}]])
+const db = new Map([["event", {title:"Ruff Party — LOCAL TEST",message:"Welcome to the local preview! 🐾\n\nAll RSVPs here are test data.",location:"Demo hotel",address:"Example address",room:"TEST",roomReleased:true,eventDate:"2027-01-22",schedule:{start:1200,end:null}}]])
 const storage = {kv:{get:key=>structuredClone(db.get(key)),put:(key,value)=>db.set(key,structuredClone(value)),delete:key=>db.delete(key),list:({prefix=""}={})=>new Map([...db].filter(([key])=>key.startsWith(prefix)))},transactionSync:fn=>fn()}
-const state = new EventWelcomeState({storage})
+const objects=new Map([[LEGACY_EVENT_ID,new EventWelcomeState({storage})]])
+function object(name){if(!objects.has(name)){const data=new Map();objects.set(name,new EventWelcomeState({storage:{kv:{get:k=>structuredClone(data.get(k)),put:(k,v)=>data.set(k,structuredClone(v)),delete:k=>data.delete(k),list:({prefix=""}={})=>new Map([...data].filter(([k])=>k.startsWith(prefix)))},transactionSync:fn=>fn()}}))}return objects.get(name)}
 const env = {
-  EVENT_WELCOME:{idFromName:name=>name,get:()=>({fetch:(url,init)=>state.fetch(new Request(url,init))})},
+  EVENT_WELCOME:{idFromName:name=>name,get:name=>({fetch:(url,init)=>object(name).fetch(new Request(url,init))})},
   TELEGRAM_ALLOWED_CHAT_ID:"42",PARTY_TELEGRAM_BOT_TOKEN:"local-fake-token",
   PARTY_TELEGRAM_WEBHOOK_SECRET:"local-path",PARTY_TELEGRAM_WEBHOOK_HEADER_SECRET:"local-header"
 }
@@ -25,14 +28,16 @@ function log(text, keyboard = [], kind = "bot") {
   if (messages.length > 200) messages.shift()
 }
 // Only the fake Telegram endpoint is allowed. Even geocoding is disabled in the preview.
-const demoGroup={id:-10012345,type:"supergroup"}, demoInvite="https://t.me/+local_preview_only"
+const groupFor=e=>({id:-10012344-Number(e.id),type:"supergroup"})
+const demoInvite=id=>`https://t.me/+local_preview_${Math.abs(id)}`
+const selectedEvent=async()=>{const r=await registryCall(env);return r.events.find(e=>e.id===r.active)}
 const demoUsers=new Map()
 globalThis.fetch = async (url,init) => {
   const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|setWebhook|createChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
   if (!method) throw new Error("External requests disabled in local preview")
   const body = JSON.parse(init.body)
   if (method === "sendMessage") log(body.text,body.reply_markup?.inline_keyboard || body.reply_markup?.keyboard?.map(row=>row.map(b=>({text:b.request_chat?`${b.text} (demo group)`:b.text,callback_data:b.request_chat?`preview:group:${b.request_chat.request_id}`:undefined}))) || [])
-  else if (method === "createChatInviteLink") return Response.json({ok:true,result:{invite_link:demoInvite,creates_join_request:true}})
+  else if (method === "createChatInviteLink") return Response.json({ok:true,result:{invite_link:demoInvite(body.chat_id),creates_join_request:true}})
   else if (body.text) log(body.text,[],"notice")
   return Response.json({ok:true,result:{message_id:messageId}})
 }
@@ -64,9 +69,15 @@ async function handleRequest(req,res){
     if (req.method === "POST" && req.headers.origin !== origin) return reply(res,403,"Local origin required.")
     const path = new URL(req.url,origin).pathname
     if (path === "/" || path === "/ruffparty") {res.writeHead(302,{Location:"/ruffparty/"});return res.end()}
-    if (path === EVENT_API && ["GET","POST"].includes(req.method)) {
+    if (path.startsWith(API_PREFIX) && ["GET","POST"].includes(req.method)) {
       const options = req.method === "POST" ? {method:"POST",headers:{Origin:"https://ruffthe.dog","Content-Type":"application/json"},body:await bodyText(req)} : {}
-      return forward(res,await publicEvent(new Request(`https://ruffthe.dog${EVENT_API}`,options),env))
+      const query=new URL(req.url,origin).search;
+      const response=await routedEventApi(new Request(`https://ruffthe.dog${path}${query}`,options),env)
+      if(response.headers.get("Content-Type")?.startsWith("text/calendar")){
+        res.setHeader("Content-Disposition","attachment; filename=ruff-party-local-test.ics")
+        return reply(res,response.status,(await response.text()).replaceAll("https://ruffthe.dog/ruffparty/",`${origin}/ruffparty/`),"text/calendar; charset=utf-8")
+      }
+      return forward(res,response)
     }
     if (path === "/_preview/messages" && req.method === "GET") return reply(res,200,JSON.stringify(messages),"application/json")
     if (path === "/_preview/bot" && req.method === "POST") {
@@ -77,18 +88,24 @@ async function handleRequest(req,res){
         const previewJoin=/^\/preview_join\s+@?([A-Za-z0-9_]{1,32})$/.exec(input.text)
         if(previewJoin){
           const username=previewJoin[1].toLowerCase();if(!demoUsers.has(username))demoUsers.set(username,1000+demoUsers.size)
-          update={chat_join_request:{chat:demoGroup,from:{id:demoUsers.get(username),username},invite_link:{invite_link:demoInvite}}}
-        }else update={message:{chat:input.text.trim()==="/event_connect"?demoGroup:localChat,from:sender,text:input.text}}
+          const group=groupFor(await selectedEvent());update={chat_join_request:{chat:group,from:{id:demoUsers.get(username),username},invite_link:{invite_link:demoInvite(group.id)}}}
+        }else update={message:{chat:input.text.trim()==="/event_connect"?groupFor(await selectedEvent()):localChat,from:sender,text:input.text}}
       } else if (typeof input.callback === "string" && Number.isSafeInteger(input.id)) {
         const message=messages.find(m=>m.id===input.id)
         const button=message?.keyboard.flat().find(b=>b.callback_data===input.callback)
         if (!button) return reply(res,400,"Unknown button")
         log(button.text,[],"user")
         const groupSelection=/^preview:group:(\d+)$/.exec(input.callback)
-        update=groupSelection?{message:{chat:localChat,from:sender,chat_shared:{request_id:Number(groupSelection[1]),chat_id:demoGroup.id}}}:{callback_query:{id:String(++messageId),data:input.callback,from:sender,message:{chat:localChat,message_id:input.id}}}
+        update=groupSelection?{message:{chat:localChat,from:sender,chat_shared:{request_id:Number(groupSelection[1]),chat_id:groupFor(await selectedEvent()).id}}}:{callback_query:{id:String(++messageId),data:input.callback,from:sender,message:{chat:localChat,message_id:input.id}}}
       } else return reply(res,400,"Enter a command or click a button")
       const response=await partyWebhook(new Request("https://ruffthe.dog/telegram/party/local-path",{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":"local-header"},body:JSON.stringify(update)}),env)
       return forward(res,response)
+    }
+    if(path.startsWith("/ruffparty/")&&!files.has(path)){
+      const response=await routedEventPage(new Request(`${origin}${path}`),env,async()=>new Response(await readFile(fileURLToPath(new URL("../static/ruffparty/index.html",import.meta.url)),"utf8")))
+      if(!response.ok)return forward(res,response)
+      const body=(await response.text()).replace("</body>",'<aside style="position:fixed;bottom:0;left:0;right:0;padding:8px;text-align:center;background:#ffcf44;color:#212121;z-index:2000;font:600 14px system-ui">LOCAL TEST ONLY — <a href="/_preview/" target="_blank" rel="noopener">Open simulated Telegram chat</a></aside></body>')
+      return reply(res,200,body,"text/html; charset=utf-8")
     }
     const entry=files.get(path)
     if (entry && req.method === "GET") {
@@ -113,10 +130,14 @@ async function selfTest(){
     const req={url,method:body?"POST":"GET",headers:{host:`127.0.0.1:${port}`,origin},async *[Symbol.asyncIterator](){if(body)yield Buffer.from(JSON.stringify(body))}}
     return new Promise((resolve,reject)=>{
       let status
-      handleRequest(req,{writeHead(code){status=code},end(data){resolve({status,text:String(data||"")})}}).catch(reject)
+      handleRequest(req,{setHeader(){},writeHead(code){status=code},end(data){resolve({status,text:String(data||"")})}}).catch(reject)
     })
   }
   assert.match((await call("/ruffparty/")).text,/LOCAL TEST ONLY/)
+  assert.equal(JSON.parse((await call(EVENT_API)).text).room,"")
+  const calendar=await call(`${EVENT_API}?calendar=1`)
+  assert.match(calendar.text,/BEGIN:VCALENDAR/)
+  assert.ok(!calendar.text.includes("Room: TEST"))
   assert.match((await call("/_preview/")).text,/local bot preview/)
   assert.equal((await call("/_preview/bot",{text:"/event"})).status,200)
   const last=messages.at(-1),button=last.keyboard.flat().find(b=>b.callback_data)
@@ -127,10 +148,16 @@ async function selfTest(){
     const response=await call(EVENT_API,{action:"rsvp",name:`Test ${i+1}`,receipt:receipts[i],rolePreferences:["Vers"]})
     assert.equal(JSON.parse(response.text).attendance,"confirmed")
   }
+  const details=await call(EVENT_API,{action:"attendance_edit_details",receipt:receipts[0]})
+  assert.equal(JSON.parse(details.text).room,"TEST")
+  const edited=await call(EVENT_API,{action:"attendance_edit",receipt:receipts[0],name:"Updated test",rolePreferences:["Side"]})
+  assert.equal(JSON.parse(edited.text).attendanceRecords[0].name,"Updated test")
   const cancellation=await call(EVENT_API,{action:"attendance_group_cancel",receipts:[receipts[1]],crewReceipts:receipts})
   assert.equal(JSON.parse(cancellation.text).confirmed,3)
   assert.match(messages.at(-1).text,/Partial crew cancellation/)
   assert.match(messages.at(-1).text,/Crew guest #3: Test 3 - Still coming/)
+  assert.equal((await call("/_preview/bot",{text:"/event_summary"})).status,200)
+  assert.match(messages.at(-1).text,/Guest cancellations: 1/)
   assert.equal((await call("/_preview/bot",{text:"/event_group"})).status,200)
   const groupMenu=messages.at(-1),connect=groupMenu.keyboard.flat().find(b=>b.callback_data==="ew:group_picker")
   assert.ok(connect)
@@ -149,7 +176,22 @@ async function selfTest(){
   assert.equal((await call("/_preview/bot",{id:request.id,callback:approve.callback_data})).status,200)
   const groupStatus=await call(EVENT_API,{action:"attendance_group_status",receipts:[groupReceipt]})
   assert.equal(JSON.parse(groupStatus.text).attendanceRecords[0].groupJoinStatus,"approved")
-  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts.")
+  // Named alias preserves the original browser's receipt namespace.
+  assert.match((await call("/ruffparty/borkday")).text,new RegExp(EVENT_API))
+  assert.equal((await call("/ruffparty/gunge500")).status,404)
+  assert.equal((await call("/telegram/event-welcome/e2")).status,404)
+  await call("/_preview/bot",{text:"/events"})
+  let menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:select:2"})
+  menu=messages.at(-1);assert.match(menu.text,/Gunge 500/)
+  await call("/_preview/bot",{id:menu.id,callback:"ep:publish:2"})
+  menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:publish_yes:2"})
+  assert.match((await call("/ruffparty/gunge500")).text,/data-event-api="\/telegram\/event-welcome\/e2"/)
+  const g=await call("/telegram/event-welcome/e2",{action:"rsvp",name:"Gunge test",receipt:randomUUID(),rolePreferences:["Top"]})
+  assert.equal(JSON.parse(g.text).confirmed,2)
+  assert.equal(JSON.parse(g.text).rolePreferencesEnabled,false)
+  assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
+  assert.equal(JSON.parse((await call("/telegram/event-welcome/e2",{action:"attendance_status",receipt:receipts[0]})).text).attendance,"none")
+  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing and isolated guest records.")
 }
 
 if(process.argv.includes("--self-test")) await selfTest()

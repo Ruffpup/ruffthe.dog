@@ -9,7 +9,9 @@ import { createTelegram } from "./telegram.js"
 import { createStorage } from "./storage.js"
 import { createStats } from "./stats.js"
 import { publicMapStats } from "./map-stats.js"
-import { EVENT_API, publicEvent, handleEventCommand, handleEventCallback } from "./event-welcome.js"
+import { handleEventCommand, handleEventCallback } from "./event-welcome.js"
+import { routedEventApi, routedEventPage } from "./event-routing.js"
+import { API_PREFIX } from "./event-registry.js"
 export { EventWelcomeState } from "./event-welcome.js"
 import {
   WORKER_VERSION,
@@ -30,7 +32,11 @@ function scheduleTime(value) {
 export default {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname
-    if (pathname === EVENT_API) return publicEvent(request, env, ctx)
+    if (pathname.startsWith(API_PREFIX)) return routedEventApi(request, env, ctx)
+    if (pathname.startsWith("/ruffparty/")) {
+      if (["/ruffparty/","/ruffparty/logo.png"].includes(pathname)) return fetch(request)
+      return routedEventPage(request,env)
+    }
     if (pathname.startsWith(PARTY_WEBHOOK_PREFIX)) return partyWebhook(request,env)
     if (["GET", "HEAD"].includes(request.method) && new URL(request.url).pathname === "/telegram/beacon-map-stats") {
       return publicMapStats(request, env)

@@ -1,8 +1,50 @@
 import { authorizeRequest, partyCredentials, PARTY_WEBHOOK_PREFIX } from "./auth.js"
 import { createTelegram } from "./telegram.js"
 import { eventCall, handleEventCommand, handleEventCallback } from "./event-welcome.js"
+import { registryCall, eventEnv, eventUrl, scopedSend, scopeKeyboard } from "./event-registry.js"
+const button=(text,callback_data)=>({text,callback_data})
+const keys=(...rows)=>({inline_keyboard:rows})
+const activeEvent=r=>r.events.find(e=>e.id===r.active)||r.events[0]
+async function showEvents(env,send,chatId){
+  const r=await registryCall(env),rows=[]
+  for(const e of r.events){const s=await eventCall(eventEnv(env,e),"status");rows.push([button(`${e.id===r.active?"✓ ":""}${e.published?"🟢":"📝"} ${s.title==="Welcome"?e.title:s.title} · ${e.slug}`,`ep:select:${e.id}`)])}
+  await send(chatId,"🐾 Ruff Party — Your private events\nChoose an event to manage. Drafts are not accessible to guests.",keys(...rows,[button("➕ Create event","ep:create"),button("📊 All event statistics","ep:summary")]))
+}
+async function showSelected(env,event,send,chatId){
+  const scoped=eventEnv(env,event),s=await eventCall(scoped,"status")
+  await scopedSend(scoped,send)(chatId,`🐾 ${s.title==="Welcome"?event.title:s.title}
+${event.published?"Published":"Draft — private to host"}
+${eventUrl(scoped)}`,keys([button("⚙️ Manage event","ew:menu")],[button("🔗 Change link",`ep:slug:${event.id}`),...(!event.published?[button("🚀 Publish event",`ep:publish:${event.id}`)]:[])],...(event.published&&event.id!=="1"?[[button("🙈 Unpublish event",`ep:unpublish:${event.id}`)]]:[]),[button("🗂 All events","ep:list")]))
+}
+async function createEvent(env,send,chatId,raw){
+  const [slug,...parts]=raw.split("|");const result=await registryCall(env,"registry_create",{slug,title:parts.join("|").trim()})
+  if(result.error){await send(chatId,result.error+"\nUse: slug | Event title");return}
+  await showSelected(env,result,send,chatId)
+}
+async function handleRegistryCallback(data,env,send,answer,chatId,callbackId){
+  if(!data.startsWith("ep:"))return false
+  await answer(callbackId,"Ruff Party")
+  if(data==="ep:list"){await registryCall(env,"registry_create_prompt",{value:false});await showEvents(env,send,chatId);return true}
+  if(data==="ep:summary"){
+    const r=await registryCall(env),lines=["Ruff Party — Private event statistics"]
+    for(const e of r.events){const s=await eventCall(eventEnv(env,e),"summary");lines.push(`${e.slug} (${e.published?"Published":"Draft / unpublished"}) — ${s.confirmed} confirmed incl. Ruff, ${s.waitlisted} waiting, ${s.visits} visits`)}
+    for(let i=0;i<lines.length;i+=20)await send(chatId,lines.slice(i,i+20).join("\n"),keys([button("🗂 All events","ep:list")]))
+    return true
+  }
+  if(data==="ep:create"){await registryCall(env,"registry_create_prompt",{value:true});await send(chatId,"Create a private draft. Send the short slug and title separated by |, for example: summer | Summer Party\nUse /events to cancel.");return true}
+  const match=/^ep:(select|slug|publish|publish_yes|unpublish|unpublish_yes):([1-9][0-9]?)$/.exec(data)
+  if(!match)return true
+  const r=await registryCall(env),event=r.events.find(e=>e.id===match[2]);if(!event){await send(chatId,"Event not found.");return true}
+  const action=match[1],scoped=eventEnv(env,event)
+  if(action==="select"){await registryCall(env,"registry_select",{id:event.id});await showSelected(env,event,send,chatId)}
+  else if(action==="slug"){await registryCall(env,"registry_select",{id:event.id});await send(chatId,`Change the link for ${event.slug} with /event_slug newslug. Old links will still work.`)}
+  else if(action==="publish"||action==="unpublish"){await send(chatId,`${action==="publish"?"Publish and open RSVPs for":"Unpublish (retain all guest records for)"} ${event.slug}?`,keys([button("Confirm",`ep:${action}_yes:${event.id}`),button("Cancel",`ep:select:${event.id}`)]))}
+  else {const publish=action==="publish_yes";if(!publish&&event.id==="1"){await send(chatId,"The original invitation must remain available.");return true}if(publish&&!event.published)await eventCall(scoped,"rsvp_open",{value:true});const result=await registryCall(env,"registry_publish",{id:event.id,value:publish});if(result.error)await send(chatId,result.error);else await showSelected(env,result,send,chatId)}
+  return true
+}
 
-async function connectGroup(env,telegram,owner,chatId) {
+async function connectGroup(env,telegram,owner,chatId,baseEnv=env) {
+  const r=await registryCall(baseEnv);for(const event of r.events){if(event.id===env.PARTY_EVENT?.id)continue;const other=await eventCall(eventEnv(baseEnv,event),"owner");if(other.groupChat?.chatId===chatId){await telegram.sendMessage(owner,"This Telegram group is already connected to another event.",{remove_keyboard:true});return}}
   const s=await eventCall(env,"owner"),removeKeyboard={remove_keyboard:true}
   if(s.groupChat){await telegram.sendMessage(owner,"An event group is already connected. Archive this event before connecting another group.",removeKeyboard);return}
   try {
@@ -26,23 +68,27 @@ export async function partyWebhook(request, env) {
   const { sendMessage, answerCallback } = telegram
   try {
     const message = update.message, callback = update.callback_query
+    const registry=await registryCall(env),active=activeEvent(registry),selected=eventEnv(env,active)
     if (update.chat_join_request && !message && !callback) {
       const join=update.chat_join_request
       if (!["group","supergroup"].includes(join.chat?.type) || join.from?.is_bot || !Number.isSafeInteger(join.from?.id)) return new Response("ok")
-      const result=await eventCall(env,"group_request",{chatId:join.chat.id,invite:join.invite_link?.invite_link,userId:join.from.id,username:join.from.username})
+      let result, target
+      for(const e of registry.events){const scoped=eventEnv(env,e);const candidate=await eventCall(scoped,"group_request",{chatId:join.chat.id,invite:join.invite_link?.invite_link,userId:join.from.id,username:join.from.username});if(!candidate.ignore){result=candidate;target=scoped;break}}
+      if(!result)return new Response("ok")
       if (result.decline) await telegram.decideGroupRequest(join.chat.id,join.from.id,false)
-      else if (result.token) await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,`👥 Telegram group join request\n\nGuest #${result.number}: ${result.name} (${result.telegram}) has requested to join the event group chat.\n\nApprove only if you recognize this RSVP.`,{inline_keyboard:[[{text:"✅ Add to group",callback_data:`ew:join:approve:${result.token}`},{text:"❌ Deny",callback_data:`ew:join:deny:${result.token}`}],[{text:"👥 Group requests",callback_data:"ew:group"}]]})
+      else if (result.token) await scopedSend(target,sendMessage)(credentials.TELEGRAM_ALLOWED_CHAT_ID,`👥 Telegram group join request (${target.PARTY_EVENT.slug})\n\nGuest #${result.number}: ${result.name} (${result.telegram}) has requested to join the event group chat.\n\nApprove only if you recognize this RSVP.`,{inline_keyboard:[[{text:"✅ Add to group",callback_data:`ew:join:approve:${result.token}`},{text:"❌ Deny",callback_data:`ew:join:deny:${result.token}`}],[{text:"👥 Group requests",callback_data:"ew:group"}]]})
       return new Response("ok")
     }
     if (message && /^[\/]event_connect(?:@\w+)?\s*$/i.test(message.text||"") && ["group","supergroup"].includes(message.chat?.type) && message.from?.id === credentials.TELEGRAM_ALLOWED_CHAT_ID) {
-      await connectGroup(env,telegram,credentials.TELEGRAM_ALLOWED_CHAT_ID,message.chat.id)
+      await connectGroup(selected,telegram,credentials.TELEGRAM_ALLOWED_CHAT_ID,message.chat.id,env)
       return new Response("ok")
     }
     if (message && !auth.isOwner(message.chat,message.from)) return new Response("Forbidden",{status:403})
     if(message?.chat_shared){
-      const claim=await eventCall(env,"group_picker_claim",{requestId:message.chat_shared.request_id,chatId:message.chat_shared.chat_id})
-      if(claim.error)await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,claim.error,{remove_keyboard:true})
-      else await connectGroup(env,telegram,credentials.TELEGRAM_ALLOWED_CHAT_ID,claim.chatId)
+      let claim,target
+      for(const event of registry.events){const scoped=eventEnv(env,event);const result=await eventCall(scoped,"group_picker_claim",{requestId:message.chat_shared.request_id,chatId:message.chat_shared.chat_id});if(!result.error){claim=result;target=scoped;break}}
+      if(!claim)await sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,"Group selection expired or is invalid. Select Connect Telegram group again.",{remove_keyboard:true})
+      else await connectGroup(target,telegram,credentials.TELEGRAM_ALLOWED_CHAT_ID,claim.chatId,env)
       return new Response("ok")
     }
     if (callback) {
@@ -50,13 +96,26 @@ export async function partyWebhook(request, env) {
           !Number.isSafeInteger(callback.message?.message_id) || callback.message.message_id <= 0 ||
           typeof callback.id !== "string" || !callback.id ||
           typeof callback.data !== "string" || !callback.data) return new Response("Forbidden",{status:403})
-      if (!await handleEventCallback(callback.data,env,sendMessage,answerCallback,callback.message.chat.id,callback.id)) {
+      if(await handleRegistryCallback(callback.data,env,sendMessage,answerCallback,callback.message.chat.id,callback.id))return new Response("ok")
+      // Old unscoped buttons always refer to the original event, never the active selection.
+      const match=/^e([2-9]|[1-9][0-9]):(ew:.+)$/.exec(callback.data)
+      const target=registry.events.find(e=>e.id===(match?match[1]:"1"))
+      if(!target){await answerCallback(callback.id,"Event not found.");return new Response("ok")}
+      const scoped=eventEnv(env,target)
+      if(callback.data.startsWith("ew:")||match)await registryCall(env,"registry_select",{id:target.id})
+      if (!await handleEventCallback(match?match[2]:callback.data,scoped,scopedSend(scoped,sendMessage),answerCallback,callback.message.chat.id,callback.id)) {
         await answerCallback(callback.id,"Use /event for Ruff Party controls.")
       }
     } else if (message && typeof message.text === "string" && message.text.trim()) {
       const value = message.text.trim().replace(/^(\/\w+)@\w+(?=\s|$)/,"$1")
       const command = /^\/(start|help)(?:\s|$)/.test(value) ? "/event" : value
-      if (!await handleEventCommand(command,env,sendMessage,message.chat.id)) {
+      const chatId=message.chat.id
+      if(command==="/events"){await registryCall(env,"registry_create_prompt",{value:false});await showEvents(env,sendMessage,chatId);return new Response("ok")}
+      if(command.startsWith("/event_create ")||(registry.creating&&!command.startsWith("/"))){await createEvent(env,sendMessage,chatId,command.startsWith("/event_create ")?command.slice(14):command);return new Response("ok")}
+      if(command.startsWith("/event_slug ")){const result=await registryCall(env,"registry_slug",{id:active.id,slug:command.slice(12)});if(result.error)await sendMessage(chatId,result.error);else await showSelected(env,result,sendMessage,chatId);return new Response("ok")}
+      if(command==="/event_publish"||command==="/event_unpublish"){await sendMessage(chatId,`Manage publication for ${active.slug}:`,keys([button(active.published?"Unpublish":"Publish",`ep:${active.published?"unpublish":"publish"}:${active.id}`)]));return new Response("ok")}
+      if(command.startsWith("/"))await registryCall(env,"registry_create_prompt",{value:false})
+      if (!await handleEventCommand(command,selected,scopedSend(selected,sendMessage),message.chat.id)) {
         await sendMessage(message.chat.id,"Use /event to open Ruff Party controls.")
       }
     }

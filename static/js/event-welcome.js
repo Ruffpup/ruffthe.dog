@@ -1,4 +1,5 @@
 const api = document.body.dataset.eventApi;
+const eventUrl = document.body.dataset.eventUrl || new URL("/ruffparty/",location.origin).href;
 const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat();
 let visitId;
@@ -6,7 +7,7 @@ try { visitId = sessionStorage.getItem(api); if (!visitId) { visitId = crypto.ra
 const legacyReceiptKey = `${api}:rsvp`, receiptsKey = `${api}:rsvps`;
 const maxReceipts = 32;
 const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
-let receipts = [], records = [], latest, busy = false, refreshing = false, addingGuest = false, storageAvailable = true;
+let receipts = [], records = [], latest, busy = false, refreshing = false, addingGuest = false, editingReceipt = null, storageAvailable = true;
 let registrationSignature;
 function readReceipts() {
   try {
@@ -31,7 +32,7 @@ const validGroupInvite = url => typeof url === "string" && /^https:\/\/t\.me\/(?
 const groupDestination = url => url;
 function renderRegistrationList() {
   const list = $("registered-guests");
-  const signature = JSON.stringify(records.map(r=>[r.receipt,r.name,r.attendance,r.groupJoinStatus,r.groupInvite]));
+  const signature = JSON.stringify([latest?.partyStatus,records.map(r=>[r.receipt,r.name,r.attendance,r.groupJoinStatus,r.groupInvite])]);
   if (registrationSignature !== signature) {
     list.replaceChildren();
     for (const record of records) {
@@ -59,12 +60,30 @@ function renderRegistrationList() {
       cancel.textContent = "Cancel RSVP";
       cancel.setAttribute("aria-label",`Cancel RSVP for ${record.name}`);
       cancel.addEventListener("click",()=>cancelRegistrations([record.receipt],`Cancel the RSVP for ${record.name}? Their spot may be offered to another guest.`));
-      item.append(info,cancel);
+      const actions=document.createElement("div");actions.className="registration-actions";
+      if(latest?.partyStatus!=="ended"){
+        const edit=document.createElement("button");edit.type="button";edit.textContent="Edit RSVP";edit.className="cancel-guest";
+        edit.setAttribute("aria-label",`Edit RSVP for ${record.name}`);edit.addEventListener("click",()=>editRegistration(record));actions.append(edit);
+      }
+      actions.append(cancel);item.append(info,actions);
       list.append(item);
     }
     registrationSignature = signature;
   }
   for (const button of list.querySelectorAll("button")) button.disabled = busy || refreshing;
+}
+async function editRegistration(record){
+  if(busy||refreshing)return;
+  busy=true;renderAttendance();
+  try{
+    const result=await request({action:"attendance_edit_details",receipt:record.receipt}),details=result.editDetails;
+    if(!details||typeof details.name!=="string"||!Array.isArray(details.rolePreferences))throw new Error("Could not load RSVP details.");
+    editingReceipt=record.receipt;addingGuest=false;
+    $("rsvp-form").reset();$("guest-name").value=details.name;$("guest-telegram").value=details.telegram||"";
+    for(const checkbox of $("rsvp-form").querySelectorAll('input[name="rolePreferences"]'))checkbox.checked=details.rolePreferences.includes(checkbox.value);
+    $("rsvp-status").textContent="";render(result);$("guest-name").focus();
+  }catch(error){$("rsvp-status").textContent=error.message||"Unable to edit this RSVP.";}
+  finally{busy=false;renderAttendance();}
 }
 async function joinGroup(record) {
   if(busy || refreshing)return;
@@ -84,16 +103,20 @@ function renderAttendance() {
   const registered = records.length > 0;
   const closed = latest.rsvpOpen === false;
   const full = receipts.length >= maxReceipts;
-  $("rsvp-form").hidden = (registered && !addingGuest) || closed || full;
-  $("rsvp-button").disabled = busy || refreshing || closed || full;
-  $("rsvp-button").textContent = latest.atCapacity ? (registered ? "Add them to the waitlist" : "Join the waitlist") : registered ? "Count them in" : "Count me in";
+  if(editingReceipt&&(!records.some(r=>r.receipt===editingReceipt)||latest.partyStatus==="ended")){editingReceipt=null;$("rsvp-form").reset();}
+  const editing=Boolean(editingReceipt);
+  $("rsvp-form").hidden = !editing&&((registered && !addingGuest) || closed || full);
+  $("rsvp-button").disabled = busy || refreshing || (!editing&&(closed||full));
+  $("rsvp-button").textContent = editing?"Save RSVP changes":latest.atCapacity ? (registered ? "Add them to the waitlist" : "Join the waitlist") : registered ? "Count them in" : "Count me in";
+  showText("editing-guest",editing?`Editing RSVP for ${records.find(r=>r.receipt===editingReceipt)?.name||"guest"}`:"");
   showText("rsvp-availability", closed ? "RSVPs are closed." : full ? "This browser has reached its registration limit. Contact the host for assistance." : latest.atCapacity ? "The party is at capacity. You can join the waitlist and check back for an opening." : "");
   $("registration-manager").hidden = !registered;
-  $("register-another").hidden = closed || full || addingGuest;
+  $("register-another").hidden = closed || full || addingGuest || editing;
   $("register-another").disabled = busy || refreshing;
   $("cancel-all-rsvps").hidden = records.length < 2;
   $("cancel-all-rsvps").disabled = busy || refreshing;
-  $("cancel-add-guest").hidden = !registered || !addingGuest;
+  $("cancel-add-guest").hidden = !registered || !(addingGuest||editing);
+  $("cancel-add-guest").textContent=editing?"Cancel editing":"Cancel adding a guest";
   $("cancel-add-guest").disabled = busy || refreshing;
   $("receipt-help").hidden = !registered;
   $("storage-warning").hidden = storageAvailable;
@@ -112,7 +135,7 @@ async function request(data) {
 function showText(id, value) { const el = $(id); el.textContent = value || ""; el.hidden = !value; }
 const validMinute = minute => Number.isInteger(minute) && minute >= 0 && minute < 1440;
 const formatTime = minute => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2,"0")} ${minute < 720 ? "AM" : "PM"}`;
-function renderSchedule(schedule, eventDate) {
+function renderSchedule(schedule, eventDate,timezone,ended) {
   const valid = schedule && validMinute(schedule.start) && (schedule.end === null || validMinute(schedule.end));
   const date = typeof eventDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(eventDate) ? new Date(`${eventDate}T00:00:00Z`) : null;
   const dateValid = date && Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === eventDate;
@@ -122,6 +145,9 @@ function renderSchedule(schedule, eventDate) {
   $("event-time").hidden = !valid && !dateValid;
   $("time-grid").hidden = !valid;
   $("event-timezone").hidden = !valid;
+  $("event-timezone").textContent=`Venue local time (${timezone||"America/New_York"})`;
+  $("add-to-calendar").hidden=!dateValid||ended;
+  $("add-to-calendar").href=`${api}?calendar=1`;
   if (!valid) return;
   $("event-start").textContent = formatTime(schedule.start);
   $("event-end").textContent = schedule.end === null ? "Until we finish" : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "");
@@ -170,6 +196,8 @@ function renderMap(pin, venue) {
   }
 }
 function render(s) {
+  $("role-field").hidden = s.rolePreferencesEnabled === false;
+  $("role-field").disabled = s.rolePreferencesEnabled === false;
   latest = s;
   const title = typeof s.title === "string" && s.title.trim() ? s.title : "Welcome";
   $("event-title").textContent = title;
@@ -178,7 +206,7 @@ function render(s) {
   $("bookmark-reminder").hidden = s.partyStatus === "ended";
   $("guest-count").textContent = fmt.format(s.confirmed);
   showText("welcome-message", s.message);
-  renderSchedule(s.schedule,s.eventDate);
+  renderSchedule(s.schedule,s.eventDate,s.timezone,s.partyStatus==="ended");
   showText("location-name", s.location);
   showText("location-address", s.address);
   showText("location-room", s.room ? `Room: ${s.room}` : "");
@@ -217,13 +245,13 @@ async function refresh() {
       records = [];
       render(await request());
     }
-  } catch { $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
+  } catch { showText("location-room", ""); $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
   finally {refreshing=false;renderAttendance();}
 }
 const telegramInput = $("guest-telegram");
 $("copy-event-link").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText("https://ruffthe.dog/ruffparty/");
+    await navigator.clipboard.writeText(eventUrl);
     $("copy-link-status").textContent = "Event link copied. Save it somewhere private.";
   } catch {
     $("copy-link-status").textContent = "Copy the URL from your address bar or use your browser's bookmark option.";
@@ -233,9 +261,20 @@ $("rsvp-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (busy || refreshing) return;
   if (storageAvailable) receipts = readReceipts() ?? receipts;
-  if (receipts.length >= maxReceipts) { renderAttendance(); return; }
   const name = $("guest-name").value.trim();
   const rolePreferences = Array.from($("rsvp-form").querySelectorAll('input[name="rolePreferences"]:checked'), input => input.value);
+  if(editingReceipt){
+    const receipt=editingReceipt;busy=true;renderAttendance();
+    try{
+      const result=await request({action:"attendance_edit",receipt,name,telegram:telegramInput.value.trim(),rolePreferences}),guest=result.attendanceRecords?.[0];
+      if(!guest||!["confirmed","waitlisted"].includes(guest.attendance))throw new Error("Unable to verify your changes.");
+      records=records.map(r=>r.receipt===receipt?{...guest,receipt}:r);
+      editingReceipt=null;$("rsvp-form").reset();$("rsvp-status").textContent=`${guest.name}'s RSVP has been updated.`;render(result);
+    }catch(error){$("rsvp-status").textContent=error.message||"Unable to save changes.";}
+    finally{busy=false;renderAttendance();void refresh();}
+    return;
+  }
+  if (receipts.length >= maxReceipts) { renderAttendance(); return; }
   // Persist a unique receipt before sending. Even if the network response is lost,
   // the next refresh can recover the guest's registration from that receipt.
   const receipt = crypto.randomUUID();
@@ -259,6 +298,7 @@ $("rsvp-form").addEventListener("submit", async event => {
   } finally { busy = false; renderAttendance(); void refresh(); }
 });
 $("register-another").addEventListener("click",()=>{
+  editingReceipt=null;
   addingGuest = true;
   $("rsvp-status").textContent = "";
   $("rsvp-form").reset();
@@ -266,6 +306,7 @@ $("register-another").addEventListener("click",()=>{
   $("guest-name").focus();
 });
 $("cancel-add-guest").addEventListener("click",()=>{
+  editingReceipt=null;
   addingGuest = false;
   $("rsvp-form").reset();
   renderAttendance();

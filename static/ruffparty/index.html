@@ -15,7 +15,7 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=13"></script>
+  <script defer src="/js/event-welcome.js?v=15"></script>
   <style>
     :root { color-scheme: light; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; --page: #f5f5f5; --ink: #334155; --nav: #334155; --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa; background: var(--page); color: var(--ink); }
     :root.dark { color-scheme: dark; --page: #262626; --ink: #f8f4ef; --nav: #94a3b8; --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515; }
@@ -94,6 +94,8 @@
     .registration small { margin-top: 4px; line-height: 1.4; }
     .registration-confirmed { color: var(--accent); font-weight: 700; }
     .registration .group-join-link { display: inline-block; width: auto; margin: 8px 0 0; color: #222; background: #ffcf44; border-radius: 8px; padding: 10px 12px; font-weight: 700; font-size: .9rem; text-decoration: none; }
+    .registration-actions { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+    #add-to-calendar { display: inline-block; color: var(--accent); font-weight: 700; margin-top: 12px; }
     .registration .cancel-guest { width: auto; margin: 0; flex-shrink: 0; padding: 8px 10px; font-size: .85rem; background: transparent; border: 1px solid #777; color: var(--ink); }
     #cancel-all-rsvps, #cancel-add-guest { background: transparent; border: 1px solid #777; color: var(--ink); }
     #registration-manager { margin-bottom: 16px; }
@@ -167,13 +169,14 @@
         <div><dt>Ends</dt><dd id="event-end"></dd></div>
       </dl>
       <small id="event-timezone" hidden>Venue local time</small>
+      <p><a id="add-to-calendar" download="ruff-party.ics" hidden>📅 Add to calendar</a></p>
     </section>
     <section class="card" aria-labelledby="location-heading">
       <h2 id="location-heading">Location</h2>
       <strong id="location-name" hidden></strong>
       <p id="location-address" class="address" hidden></p>
       <p id="location-room" class="room" hidden></p>
-      <p id="room-pending" class="muted" hidden>Room number will be announced here.</p>
+      <p id="room-pending" class="muted" hidden>Room number will be available to confirmed guests in their RSVP browser once the host releases it.</p>
       <p id="location-unset" class="muted">Location to be announced.</p>
       <div id="location-map" aria-label="Event location map" hidden></div>
       <p id="map-status" role="status" class="muted" hidden></p>
@@ -193,6 +196,7 @@
         <button type="button" id="cancel-all-rsvps">Cancel all our RSVPs</button>
       </div>
       <form id="rsvp-form">
+        <p id="editing-guest" class="muted" hidden></p>
         <p class="muted">Bringing friends or partners? RSVP for each person separately, and only share their details and preferences with their permission.</p>
         <div class="field">
           <label for="guest-name">Name or unique handle</label>
@@ -203,9 +207,9 @@
           <input type="text" id="guest-telegram" name="telegram" maxlength="33" pattern="@?[A-Za-z0-9_]{1,32}" autocapitalize="none" spellcheck="false" placeholder="@YourUsername" aria-describedby="telegram-help">
           <small id="telegram-help">Share your Telegram if you'd like the host to be able to contact you with event questions.</small>
         </div>
-        <fieldset class="role-field" aria-describedby="role-help">
+        <fieldset id="role-field" class="role-field" aria-describedby="role-help">
           <legend>Role preferences <span class="muted">(optional)</span></legend>
-          <small id="role-help">Select all that apply, or leave blank. Only the host can view your selections; they are not shown to other attendees.</small>
+          <small id="role-help">Select all that apply, or leave blank. Your selections are private to the host and anyone managing your RSVP in this browser.</small>
           <div class="role-options">
             <label class="role-option"><input type="checkbox" name="rolePreferences" value="Top">Top</label>
             <label class="role-option"><input type="checkbox" name="rolePreferences" value="Bottom">Bottom</label>
@@ -213,12 +217,12 @@
             <label class="role-option"><input type="checkbox" name="rolePreferences" value="Side">Side</label>
           </div>
         </fieldset>
-        <small>Providing a Telegram username is optional. If you'd like to join the group chat, enter your own Telegram username and use the Join Telegram group chat button after confirming your RSVP. Each guest requests access with their own Telegram account. Your Telegram username and role preferences are visible only to the host; names, RSVP statuses and any available Telegram group invitation links for RSVPs made in this browser are visible to anyone who uses it. Other visitors only see the attendee count (including the host).</small>
+        <small>Providing a Telegram username is optional. If you'd like to join the group chat, enter your own Telegram username and use the Join Telegram group chat button after confirming your RSVP. Each guest requests access with their own Telegram account. Your details and preferences are visible to the host and anyone with access to manage your RSVP in this browser. Other visitors only see the attendee count (including the host).</small>
         <button type="submit" id="rsvp-button" disabled>Count me in</button>
         <button type="button" id="cancel-add-guest" hidden>Cancel adding a guest</button>
       </form>
       <p id="rsvp-status" role="status"></p>
-      <p id="receipt-help" class="muted" hidden><strong>Bookmark this page and check back on the day of the event for final details.</strong> Use this same browser to manage these registrations. Anyone with access to this browser can cancel them. If you lose access, contact the host.</p>
+      <p id="receipt-help" class="muted" hidden><strong>Bookmark this page and check back on the day of the event for final details.</strong> Use this same browser for the room number and to manage these RSVPs. Anyone with access to this browser can view or edit the RSVP details or cancel them. If you lose access, contact the host.</p>
       <p id="storage-warning" class="muted" hidden>Your browser cannot save RSVP receipts. Keep this page open, or contact the host if you need to manage your registration later.</p>
       <noscript>Enable JavaScript to RSVP and see event information.</noscript>
     </section>

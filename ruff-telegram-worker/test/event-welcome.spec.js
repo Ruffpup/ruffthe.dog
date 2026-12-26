@@ -1,12 +1,16 @@
 import { describe, it, expect, vi } from "vitest"
 import worker from "../src/index.js"
+import { registryCall, eventEnv, eventApi, LEGACY_EVENT_ID } from "../src/event-registry.js"
+import { routedEventPage } from "../src/event-routing.js"
 import { EventWelcomeState, EVENT_API, EVENT_URL, eventCall, handleEventCommand, handleEventCallback } from "../src/event-welcome.js"
 
 function harness() {
   const data = new Map()
   const storage = { kv: { get: k => structuredClone(data.get(k)), put: (k,v) => data.set(k,structuredClone(v)), list: ({prefix = ""} = {}) => [...data].filter(([k]) => k.startsWith(prefix)), delete: k => data.delete(k) }, transactionSync: fn => fn() }
   const obj = new EventWelcomeState({ storage })
-  const env = { EVENT_WELCOME: { idFromName: n => n, get: () => ({ fetch: (url, init) => obj.fetch(new Request(url, init)) }) }, TELEGRAM_WEBHOOK_SECRET: "path", TELEGRAM_WEBHOOK_HEADER_SECRET: "header", TELEGRAM_BOT_TOKEN: "fake", TELEGRAM_ALLOWED_CHAT_ID: "42", BEACON_STATE: { get: () => { throw Error("Beacon must not be touched") } } }
+  const objects=new Map([[LEGACY_EVENT_ID,obj]])
+  function object(name){if(!objects.has(name)){const entries=new Map();objects.set(name,new EventWelcomeState({storage:{kv:{get:k=>structuredClone(entries.get(k)),put:(k,v)=>entries.set(k,structuredClone(v)),list:({prefix=""}={})=>[...entries].filter(([k])=>k.startsWith(prefix)),delete:k=>entries.delete(k)},transactionSync:fn=>fn()}}))}return objects.get(name)}
+  const env = { EVENT_WELCOME: { idFromName: n => n, get: name => ({ fetch: (url, init) => object(name).fetch(new Request(url, init)) }) }, TELEGRAM_WEBHOOK_SECRET: "path", TELEGRAM_WEBHOOK_HEADER_SECRET: "header", TELEGRAM_BOT_TOKEN: "fake", TELEGRAM_ALLOWED_CHAT_ID: "42", BEACON_STATE: { get: () => { throw Error("Beacon must not be touched") } } }
   return { env, obj, data }
 }
 const request = body => new Request(`https://ruffthe.dog${EVENT_API}`, body ? { method: "POST", headers: { Origin: "https://ruffthe.dog", "Content-Type": "application/json" }, body: JSON.stringify(body) } : {})
@@ -14,6 +18,141 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("toggles sexual position fields per event without erasing existing guest preferences",async()=>{
+    const {env}=harness(),receipt=crypto.randomUUID(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{})
+    const r=await registryCall(env),scoped=eventEnv(env,r.events[1])
+    await eventCall(env,"rsvp",{name:"Birthday guest",receipt,rolePreferences:["Top","Vers"]})
+    await handleEventCallback("ew:role_options:off",env,send,answer,42,"cb")
+    expect(await eventCall(env,"status")).toMatchObject({rolePreferencesEnabled:false})
+    expect(await eventCall(scoped,"status")).toMatchObject({rolePreferencesEnabled:false})
+    await handleEventCallback("ew:role_options:on",scoped,send,answer,42,"cb")
+    expect(await eventCall(scoped,"status")).toMatchObject({rolePreferencesEnabled:true})
+    expect(await eventCall(env,"status")).toMatchObject({rolePreferencesEnabled:false})
+    await eventCall(env,"attendance_edit",{receipt,name:"Birthday guest updated",rolePreferences:[]})
+    expect((await eventCall(env,"owner")).guests[0].rolePreferences).toEqual(["Top","Vers"])
+    await handleEventCallback("ew:role_options:on",env,send,answer,42,"cb")
+    expect((await eventCall(env,"attendance_edit_details",{receipt})).editDetails.rolePreferences).toEqual(["Top","Vers"])
+  })
+  it("keeps the original event and receipt API stable across new event creation, publication, aliases and clearing",async()=>{
+    const {env}=harness(),receipt=crypto.randomUUID(),other=crypto.randomUUID()
+    await eventCall(env,"rsvp",{name:"Original",receipt});await eventCall(env,"visit",{id:crypto.randomUUID()})
+    const registry=await registryCall(env),gunge=registry.events[1],scoped=eventEnv(env,gunge)
+    const fresh=()=>new Request(`https://ruffthe.dog${eventApi(gunge)}`)
+    const post=(body)=>worker.fetch(new Request(fresh(),{method:"POST",headers:{Origin:"https://ruffthe.dog","Content-Type":"application/json"},body:JSON.stringify(body)}),env)
+    expect((await worker.fetch(fresh(),env)).status).toBe(404)
+    const template=()=>Promise.resolve(new Response(`<body data-event-api="${EVENT_API}">`))
+    expect((await routedEventPage(new Request("https://ruffthe.dog/ruffparty/gunge500"),env,template)).status).toBe(404)
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/borkday"),env,template)).text()).toContain(EVENT_API)
+    await eventCall(scoped,"rsvp_open",{value:true});await registryCall(env,"registry_publish",{id:gunge.id,value:true})
+    expect(await (await post({action:"attendance_status",receipt})).json()).toMatchObject({attendance:"none",confirmed:1})
+    expect(await (await post({action:"rsvp",name:"Original",receipt:other,rolePreferences:["Top"]})).json()).toMatchObject({attendance:"confirmed",confirmed:2,rolePreferencesEnabled:false})
+    expect((await eventCall(scoped,"owner")).guests[0]).not.toHaveProperty("rolePreferences")
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/GUNGE500/"),env,template)).text()).toContain(eventApi(gunge))
+    const renamed=await registryCall(env,"registry_slug",{id:gunge.id,slug:"glow"});expect(renamed.aliases).toContain("gunge500")
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/gunge500"),env,template)).text()).toContain("/ruffparty/glow")
+    expect((await registryCall(env,"registry_create",{slug:"gunge500",title:"Duplicate"})).error).toBeTruthy()
+    const clear=await eventCall(scoped,"admin_prompt",{kind:"clear_guests"});await eventCall(scoped,"admin_confirm",{token:clear.token})
+    expect(await eventCall(scoped,"status")).toMatchObject({confirmed:1});expect(await eventCall(env,"status")).toMatchObject({confirmed:2,visits:1})
+    expect(await eventCall(env,"attendance_status",{receipt})).toMatchObject({attendance:"confirmed"})
+    await registryCall(env,"registry_publish",{id:gunge.id,value:false});expect((await worker.fetch(fresh(),env)).status).toBe(404)
+  })
+  it("routes old Telegram guest buttons to the original event even after selecting a new event",async()=>{
+    const {env}=harness();configureParty(env);const calls=[]
+    vi.stubGlobal("fetch",vi.fn(async(url,init)=>{calls.push(JSON.parse(init.body));return Response.json({ok:true,result:{message_id:1}})}))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env)
+    const chat={id:42,type:"private"},from={id:42}
+    const click=data=>hook({callback_query:{id:"cb",data,from,message:{chat,message_id:1}}})
+    try{
+      await eventCall(env,"rsvp",{name:"Birthday guest"});const r=await registryCall(env),e=r.events[1],scoped=eventEnv(env,e)
+      await eventCall(scoped,"rsvp",{name:"Gunge guest"})
+      await click("ep:select:2");await click("e2:ew:guests:0");expect(calls.at(-1).text).toContain("Gunge guest");expect(calls.at(-1).text).not.toContain("Birthday guest")
+      expect(calls.at(-1).reply_markup.inline_keyboard.flat().some(b=>b.callback_data?.startsWith("e2:ew:remove:"))).toBe(true)
+      await click("ew:guests:0");expect(calls.at(-1).text).toContain("Birthday guest");expect(calls.at(-1).text).not.toContain("Gunge guest")
+      await click("e2:ew:clear_guests");const confirm=calls.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.callback_data?.startsWith("e2:ew:confirm:"));expect(confirm.callback_data.length).toBeLessThanOrEqual(64)
+      await click("ew:status");await click(confirm.callback_data);expect((await eventCall(scoped,"status")).confirmed).toBe(1);expect((await eventCall(env,"status")).confirmed).toBe(2)
+    }finally{vi.unstubAllGlobals()}
+  })
+  it("preserves legacy production RSVPs, receipts, group approvals, and event details across a worker upgrade",async()=>{
+    const {env,data,obj}=harness(),receipt=crypto.randomUUID(),waitingReceipt=crypto.randomUUID()
+    const guests=[{id:4,name:"Existing guest",telegram:"@existing",receipt,waiting:false,checkedIn:true,groupOptIn:true,rolePreferences:["Vers"],groupRequest:{status:"approved",userId:123}}, {id:9,name:"Waiting guest",telegram:"@waiting",receipt:waitingReceipt,waiting:true,checkedIn:false,groupOptIn:false}]
+    const legacy={title:"Existing event",location:"Existing hotel",address:"Existing address",room:"123",roomReleased:true,eventDate:"2027-01-22",schedule:{start:1200,end:null},partyStatus:"preparing",rsvpOpen:true,capacity:2,visits:17,guests,nextGuest:10,groupChat:{chatId:-100123,invite:"https://t.me/+existing"}}
+    data.set("event",structuredClone(legacy))
+    expect(await eventCall(env,"summary")).toMatchObject({confirmed:2,waitlisted:1,visits:17,metrics:{baseline:2,webCreated:0}})
+    expect(data.get("event")).toEqual(legacy)
+    expect(await (await worker.fetch(request({action:"attendance_status",receipt}),env)).json()).toMatchObject({room:"123",attendance:"confirmed"})
+    await eventCall(env,"visit",{id:crypto.randomUUID()})
+    const restarted=new EventWelcomeState({storage:obj.storage})
+    const saved=restarted.operate("owner")
+    expect(saved).toMatchObject({...legacy,visits:18,metrics:{baseline:2,webCreated:0}})
+    expect(saved.guests).toEqual(guests)
+    expect(restarted.operate("attendance_edit_details",{receipt:waitingReceipt}).editDetails.name).toBe("Waiting guest")
+    expect(restarted.operate("rsvp",{name:"Later guest",receipt:crypto.randomUUID()}).attendance).toBe("waitlisted")
+    expect(restarted.operate("owner").guests.map(g=>g.id)).toEqual([4,9,10])
+  })
+  it("gates released rooms by active confirmed receipts, including legacy rooms, edits and waitlist promotions",async()=>{
+    const {env}=harness(),post=async body=>(await (await worker.fetch(request(body),env)).json())
+    await eventCall(env,"location",{location:"Hotel",address:"Public address",room:"Secret 123"})
+    await eventCall(env,"room_release",{value:true})
+    const draft=await eventCall(env,"field_start",{kind:"capacity"});await eventCall(env,"field_enter",{token:draft.token,value:"2"});await eventCall(env,"field_save",{token:draft.token})
+    const a=crypto.randomUUID(),b=crypto.randomUUID()
+    expect(await post({action:"rsvp",name:"A",receipt:a})).toMatchObject({room:"Secret 123",attendance:"confirmed"})
+    expect(await post({action:"rsvp",name:"B",receipt:b})).toMatchObject({room:"",attendance:"waitlisted"})
+    expect(await post({action:"attendance_group_status",receipts:[a,b]})).toMatchObject({room:"Secret 123"})
+    expect(await post({action:"attendance_group_status",receipts:[b]})).toMatchObject({room:""})
+    expect(await post({action:"attendance_status",receipt:crypto.randomUUID()})).toMatchObject({room:""})
+    expect(await post({action:"visit",id:crypto.randomUUID()})).toMatchObject({room:""})
+    await post({action:"attendance_cancel",receipt:a})
+    expect(await post({action:"attendance_status",receipt:a})).toMatchObject({room:""})
+    expect(await post({action:"attendance_group_status",receipts:[b]})).toMatchObject({room:"Secret 123"})
+    await eventCall(env,"party_status",{value:"ended"})
+    expect(await post({action:"attendance_group_status",receipts:[b]})).toMatchObject({room:""})
+  })
+  it("exports a timezone-correct private calendar without a room number or guest details",async()=>{
+    const {env}=harness(),send=vi.fn(async()=>{})
+    const get=()=>worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)
+    expect((await get()).status).toBe(400)
+    for(const [kind,value] of [["date","2027-01-22"],["timezone","America/New_York"]]){const d=await eventCall(env,"field_start",{kind});await eventCall(env,"field_enter",{token:d.token,value});await eventCall(env,"field_save",{token:d.token})}
+    const draft=await eventCall(env,"field_start",{kind:"times"});await eventCall(env,"field_enter",{token:draft.token,value:"8 PM"});await eventCall(env,"field_enter",{token:draft.token,value:"1 AM"});await eventCall(env,"field_save",{token:draft.token})
+    await eventCall(env,"location",{location:"Hotel",address:"Public address",room:"SECRET-ROOM"});await eventCall(env,"room_release",{value:true})
+    await eventCall(env,"rsvp",{name:"SECRET-GUEST",receipt:crypto.randomUUID()})
+    const response=await get(),ics=await response.text()
+    expect(response.headers.get("content-type")).toContain("text/calendar")
+    expect(ics).toContain("DTSTART:20270123T010000Z");expect(ics).toContain("DTEND:20270123T060000Z")
+    expect(ics).toContain("LOCATION:Hotel\\, Public address");expect(ics).toContain(EVENT_URL)
+    expect(ics).not.toMatch(/SECRET-ROOM|SECRET-GUEST/)
+    await handleEventCommand("/event_timezone Europe/London",env,send,42)
+    const tz=await eventCall(env,"field_get"); await eventCall(env,"field_save",{token:tz.token})
+    expect(await (await get()).text()).toContain("DTSTART:20270122T200000Z")
+    const clear=await eventCall(env,"admin_prompt",{kind:"clear_times"});await eventCall(env,"admin_confirm",{token:clear.token})
+    expect(await (await get()).text()).toContain("DTSTART;VALUE=DATE:20270122")
+  })
+  it("edits only receipt-authorized RSVPs, preserves counts and resets group consent for a changed Telegram account",async()=>{
+    const {env}=harness(),a=crypto.randomUUID(),b=crypto.randomUUID(),post=async body=>(await (await worker.fetch(request(body),env)).json())
+    await post({action:"rsvp",name:"Alice",telegram:"@alice",rolePreferences:["Top"],groupOptIn:true,receipt:a})
+    await post({action:"rsvp",name:"Bob",telegram:"@bob",receipt:b})
+    expect(await post({action:"attendance_edit_details",receipt:a})).toMatchObject({editDetails:{name:"Alice",telegram:"@alice",rolePreferences:["Top"]}})
+    expect(await post({action:"attendance_edit_details",receipt:crypto.randomUUID()})).toHaveProperty("error")
+    expect(await post({action:"attendance_edit",receipt:a,name:"Bob",telegram:"@alice",rolePreferences:[]})).toHaveProperty("error")
+    expect(await post({action:"attendance_edit",receipt:a,name:"Alice",telegram:"@bob",rolePreferences:[]})).toHaveProperty("error")
+    await eventCall(env,"rsvp_open",{value:false})
+    expect(await post({action:"attendance_edit",receipt:a,name:"New Alice",telegram:"@newalice",rolePreferences:["Side","Vers"]})).toMatchObject({confirmed:3,attendanceRecords:[{name:"New Alice",attendance:"confirmed"}]})
+    const owner=await eventCall(env,"owner");expect(owner.guests[0]).toMatchObject({id:1,receipt:a,telegram:"@newalice",groupOptIn:false,rolePreferences:["Vers","Side"]})
+    expect(owner.guests[1]).toMatchObject({id:2,name:"Bob",telegram:"@bob"})
+    expect(await post({action:"attendance_group_status",receipts:[a,b]})).not.toHaveProperty("editDetails")
+    await eventCall(env,"party_status",{value:"ended"});expect(await post({action:"attendance_edit_details",receipt:a})).toHaveProperty("error")
+  })
+  it("tracks a private event summary including changes, guest cancellations and owner removals, then archives aggregates",async()=>{
+    const {env}=harness(),send=vi.fn(async()=>{}),a=crypto.randomUUID(),b=crypto.randomUUID(),post=async body=>(await (await worker.fetch(request(body),env)).json())
+    await post({action:"visit",id:crypto.randomUUID()});await post({action:"rsvp",name:"A",receipt:a});await post({action:"rsvp",name:"B",receipt:b});await post({action:"attendance_edit",receipt:a,name:"Renamed",rolePreferences:[]});await post({action:"attendance_cancel",receipt:b})
+    await eventCall(env,"rsvp",{name:"Owner addition"});const removal=await eventCall(env,"admin_prompt",{kind:"remove",id:3});await eventCall(env,"admin_confirm",{token:removal.token})
+    const summary=await eventCall(env,"summary");expect(summary.metrics).toMatchObject({baseline:0,webCreated:2,ownerCreated:1,guestCanceled:1,ownerRemoved:1})
+    expect(summary).toMatchObject({visits:1,confirmed:2,guestCount:1})
+    await handleEventCommand("/event_summary",env,send,42);expect(send.mock.calls.at(-1)[1]).toContain("Guest cancellations: 1")
+    const published=await post({action:"attendance_group_status",receipts:[a]});expect(published).not.toHaveProperty("metrics");expect(published).not.toHaveProperty("visits")
+    const archive=await eventCall(env,"admin_prompt",{kind:"archive"});await eventCall(env,"admin_confirm",{token:archive.token})
+    expect((await eventCall(env,"archives"))[0].metrics).toMatchObject({guestCanceled:1,ownerRemoved:1})
+    expect((await eventCall(env,"summary")).metrics).toMatchObject({webCreated:0,guestCanceled:0})
+  })
   it("lets only the owner select a private event group from the bot's chat picker",async()=>{
     const {env}=harness();configureParty(env)
     const calls=[],invite="https://t.me/+picker_test"
@@ -185,7 +324,7 @@ describe("independent event welcome", () => {
     expect((await eventCall(env,"owner")).guests.map(g=>[g.telegram,g.rolePreferences])).toEqual([["@Guest0",["Top"]],["@Guest1",["Bottom"]],["@Guest2",["Top","Vers"]],["@Guest3",["Side"]]])
     const group=await (await post({action:"attendance_group_status",receipts:receipts.slice(0,3)})).json()
     expect(group.attendanceRecords).toEqual([{name:"Person",attendance:"confirmed"},{name:"Husband",attendance:"confirmed"},{name:"Boyfriend",attendance:"confirmed"}])
-    expect(JSON.stringify(group)).not.toMatch(/Guest0|Top|Bottom|Other person|rolePreferences/)
+    expect(JSON.stringify(group)).not.toMatch(/Guest0|Top|Bottom|Other person|"rolePreferences"/)
     expect(await (await post({action:"attendance_group_status",receipts:[crypto.randomUUID()]})).json()).toMatchObject({attendanceRecords:[{attendance:"none"}]})
     for (const invalid of [[],[receipts[0],receipts[0]],["fake"],Array.from({length:33},()=>crypto.randomUUID())]) {
       expect((await post({action:"attendance_group_cancel",receipts:invalid})).status).toBe(400)
@@ -404,7 +543,7 @@ describe("independent event welcome", () => {
     expect(await get()).toMatchObject({room:"",roomReleased:false})
     expect(send.mock.calls.at(-1)[2].inline_keyboard.flat()).toContainEqual(expect.objectContaining({callback_data:"ew:room:show"}))
     await handleEventCallback("ew:room:show",env,send,answer,42,"cb")
-    expect(await get()).toMatchObject({room:"1234",roomReleased:true})
+    expect(await get()).toMatchObject({room:"",roomReleased:true})
     await eventCall(env,"room",{value:"5678"})
     expect(await get()).toMatchObject({room:"",roomReleased:false})
     await eventCall(env,"rsvp",{name:"Private guest",telegram:"@PrivateContact",receipt:crypto.randomUUID()})
@@ -424,7 +563,7 @@ describe("independent event welcome", () => {
     const {env,data} = harness(), send=vi.fn(async()=>{}), answer=vi.fn(async()=>{})
     data.set("event",{guests:[],nextGuest:1,visits:0,room:"Legacy room"})
     const get=async()=>await (await worker.fetch(request(),env)).json()
-    expect(await get()).toMatchObject({room:"Legacy room"})
+    expect(await get()).toMatchObject({room:"",roomReleased:true})
     for (const [kind,value] of [["contact","@HostContact"],["expectations","Be kind.\n\nRespect boundaries."]]) {
       const draft=await eventCall(env,"field_start",{kind})
       await eventCall(env,"field_enter",{token:draft.token,value})
@@ -438,7 +577,7 @@ describe("independent event welcome", () => {
     const post=async body=>await (await worker.fetch(request(body),env)).json()
     expect(await post({action:"rsvp",name:"Waiting",receipt})).toMatchObject({attendance:"waitlisted",confirmed:1})
     await handleEventCallback("ew:party:open",env,send,answer,42,"cb")
-    expect(await post({action:"attendance_status",receipt})).toMatchObject({attendance:"confirmed",confirmed:2})
+    expect(await post({action:"attendance_status",receipt})).toMatchObject({attendance:"confirmed",confirmed:2,room:"Legacy room"})
     await handleEventCallback("ew:party:ended",env,send,answer,42,"cb")
     expect(await get()).toMatchObject({partyStatus:"ended",rsvpOpen:false,room:""})
   })
@@ -661,7 +800,7 @@ describe("independent event welcome", () => {
     expect(EVENT_URL).toBe("https://ruffthe.dog/ruffparty/")
     expect(send.mock.calls[0][1]).toContain(EVENT_URL)
     const root = send.mock.calls[0][2].inline_keyboard.flat()
-    expect(root).toHaveLength(7)
+    expect(root).toHaveLength(8)
     expect(root.some(b=>b.url===EVENT_URL)).toBe(true)
     expect(root.some(b=>b.callback_data==="ew:status")).toBe(true)
     expect(root.some(b=>b.callback_data?.startsWith("ew:clear_"))).toBe(false)

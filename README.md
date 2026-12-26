@@ -23,7 +23,7 @@ The public file contains aggregate city, venue, and event counts for all time an
 
 ## Unlisted event welcome page
 
-The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read the event details, including the room number once released. Previously published rooms remain visible; newly saved or changed room numbers are hidden until released from Telegram. Share it only with intended guests.
+The standalone `https://ruffthe.dog/ruffparty/` page is a static asset, not a Hugo content page, so it is absent from the menu, content lists and Hugo sitemap. It is marked `noindex`. The original long welcome URL redirects to the new short NFC-friendly address. The API and Durable Object ID stay unchanged, preserving existing event data. This is **not authentication**: anyone who obtains or guesses the short link can read public event details. The room number is restricted to a browser holding an active confirmed RSVP receipt and is hidden until released from Telegram. Previously released rooms remain released but now require a confirmed receipt. This is not identity verification; guests can still share information they see. Share it only with intended guests.
 
 The page starts with blank welcome text and no location. Its visit counter is independent of Ruff Beacon: one visit per browser tab session, with a persistent server-side deduplication ID. Refreshing the tab does not add a visit. This is a count of visits, not unique people, and link previews that do not run JavaScript are not counted. Visit counts are owner-only in Telegram (`/event_status`) and excluded from every public API response; the webpage displays confirmed attendance only. RSVP names are stored only in the separate EventWelcomeState Durable Object; duplicate normalized names or Telegram usernames receive a duplicate RSVP message, and the owner may remove entries. Guest confirmations are self-reported, not identity-verified.
 
@@ -149,13 +149,83 @@ Only the public hotel address is sent to OpenStreetMap's Nominatim geocoder upon
 
 The guided setup keeps unpublished changes private for up to 15 minutes between steps. Reply with the hotel, address and room when prompted, or use the Keep current and No room yet buttons. Publishing requires explicit confirmation; Cancel discards the draft without touching the live details. Other slash commands remain available while setting up the event.
 
-The compact `/event` dashboard shows private counts and current status. Its emoji-labeled categories are Event details (title, welcome, expectations, host contact), Location & timing (hotel, room, pin, date, time), Guests (list, check-ins, add and group invitations), Live controls (party status, RSVP availability, capacity and room visibility), and Admin & archive (history, archive and confirmed resets). Each submenu has an Event menu button to return. Room, map pin, welcome text, manual guest add, event date and event times open guided prompts with Save/Cancel; their slash commands remain available. The date picker supports navigating months, choosing a day, entering an ISO date, and clearing the date. The time picker supports quick start-time buttons, end-time suggestions relative to the selected start, custom times such as `8:30 PM` or `20:30`, and `Until we finish`. Times are displayed in venue-local time without automatic timezone conversion; an end time earlier than the start is labeled next day. The date and times can be set independently; they're hidden until configured.
+The compact `/event` dashboard shows private counts and current status. Its emoji-labeled categories are Event details (title, welcome, expectations, host contact), Location & timing (hotel, room, pin, date, time), Guests (list, check-ins, add and group invitations), Live controls (party status, RSVP availability, capacity and room visibility), and Admin & archive (history, archive and confirmed resets). Each submenu has an Event menu button to return. Room, map pin, welcome text, manual guest add, event date and event times open guided prompts with Save/Cancel; their slash commands remain available. The date picker supports navigating months, choosing a day, entering an ISO date, and clearing the date. The time picker supports quick start-time buttons, end-time suggestions relative to the selected start, custom times such as `8:30 PM` or `20:30`, and `Until we finish`. Times are displayed in the configured venue time zone (default America/New_York); an end time earlier than the start is labeled next day. The date and times can be set independently; they're hidden until configured.
 
 The welcome-text editor accepts up to 16,000 characters across multiple Telegram messages. Paragraph breaks and emoji are preserved; separate messages are joined with a blank line. Review, undo the last part, continue editing, clear, or cancel before saving. Long previews are split into Telegram-sized messages.
 
-RSVPs may include an optional Telegram username for event questions. The Join Telegram group chat button appears after a confirmed RSVP with a username when a group is connected. Clicking it opts in only that guest; each guest must use their own Telegram account. Existing checkbox opt-ins remain valid. Neither field is required to confirm attendance. Guests may also voluntarily select any combination of Top, Bottom, Vers, and Side, or leave all unchecked. These choices are stored in the guest record, displayed in the owner-only guest list and private RSVP notifications, excluded from the public API and group-invitation list, and removed when the RSVP is removed, canceled, cleared, or archived. Existing RSVPs without role preferences remain valid. The private Preference breakdown screen and new RSVP notifications show mutually exclusive combination totals (such as Top/Vers), with one entry per guest and a Not provided bucket. Confirmed and waitlisted guests are tallied separately, and Ruff is counted separately as host. Contact details and group preferences are never returned by the public API; the host can view them through the owner-only Telegram commands above. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; the host can remove a record if the guest requests a new RSVP.
+RSVPs may include an optional Telegram username for event questions. The Join Telegram group chat button appears after a confirmed RSVP with a username when a group is connected. Clicking it opts in only that guest; each guest must use their own Telegram account. Existing checkbox opt-ins remain valid. Neither field is required to confirm attendance. Guests may also voluntarily select any combination of Top, Bottom, Vers, and Side, or leave all unchecked. These choices are stored in the guest record, displayed in the owner-only guest list and private RSVP notifications, excluded from the public API and group-invitation list, and removed when the RSVP is removed, canceled, cleared, or archived. Existing RSVPs without role preferences remain valid. The private Preference breakdown screen and new RSVP notifications show mutually exclusive combination totals (such as Top/Vers), with one entry per guest and a Not provided bucket. Confirmed and waitlisted guests are tallied separately, and Ruff is counted separately as host. Contact details and role preferences are never returned to unauthenticated visitors or in ordinary RSVP status responses. The host can view them in Telegram; a guest can retrieve and edit only the RSVP authorized by its secret receipt. Anyone sharing that browser can access its RSVP edit details. Guests are not automatically added to a group. Repeat submissions with the same normalized name do not modify an existing guest's contact details or consent; a guest can instead select Edit RSVP for their existing registration. Changing the Telegram username resets the prior group request and consent; the host receives a private edit notification and must review old group membership manually.
 
 The welcome page prominently asks guests to bookmark it and return on the event day (showing the configured date when available) to check the latest party status, location and room details. A Copy event link button copies the canonical URL; guests use their browser's own bookmark feature. A second reminder remains visible after they RSVP.
+
+### Calendar, guest-only room, RSVP editing and summary
+
+The Add to calendar link downloads a standard `.ics` file once the event date
+is set. Set the venue's time zone via Location & timing → Event time zone
+(defaults to America/New_York for the Atlanta event). A start time with no end
+is exported without an end time; a date without a start becomes an all-day
+entry. Overnight end times use the next date. The calendar includes the public
+venue/address and page link but never the room number or guest details. It is
+a snapshot; guests should return to the page for updates.
+
+Room release requires an active confirmed RSVP receipt, not just the event
+link. Waitlisted, cancelled and unregistered guests cannot retrieve it from
+the API. A shared browser with a confirmed receipt can see the room, so this
+is not a substitute for identity verification. Do not put private room
+numbers in public venue, address or welcome text fields.
+
+Each browser-owned RSVP has an Edit RSVP button. It changes only that guest's
+name, optional Telegram handle and optional role preferences without changing
+their attendance status, check-in, receipt or RSVP count. Edited contact
+details are accessible only through that receipt and the owner bot. A changed
+Telegram account resets the guest's prior group invitation consent/request;
+the owner must review any existing membership or pending group request.
+Existing memberships are not automatically removed.
+
+The owner-only Event summary is in Admin & archive (`/event_summary`). It
+shows visits, active guest RSVPs, confirmed/waitlisted totals, check-ins, group
+approvals and a non-unique RSVP-to-visit ratio. New counters track web and
+owner-added RSVPs, guest cancellations and owner removals from the first state
+update after deployment. Previously cancelled guests cannot be reconstructed;
+existing active guests are recorded as the baseline. Archived events preserve
+the aggregate totals without guest names, contact details or the room number.
+
+Normal deployments retain production guest records and all existing event
+settings in the same Cloudflare Durable Object. New fields default in place;
+do not change the event object identity, rename its storage binding, delete
+the object, or run an archive/reset as part of deploying code. The local
+preview uses separate temporary data and cannot clear production RSVPs.
+Before and after deployment, compare the owner guest list and event summary.
+
+### Multiple private events
+
+The dedicated bot's **All events** button (or `/events`) lists owner-only
+published events and drafts. The active event is shown on Telegram messages;
+`/event` opens its usual controls. Create a draft using **Create event** or
+`/event_create slug | Event title`. Choose a short case-insensitive slug of
+letters, digits and hyphens (up to 32 characters). Use `/event_slug newslug`
+to change the selected event's link; previous aliases are permanently reserved
+for that same event. Select **Publish event**, then confirm to enable its link
+and open RSVPs. Unpublishing a new event hides the page and API without removing
+its guests. Existing archive/reset actions remain explicit and destructive to
+the selected event only; use unpublish to retain the full roster.
+
+The original `/ruffparty/` and `/ruffparty/borkday` share the original event
+object and browser receipt keys, without copying or migrating production data.
+`/ruffparty/gunge500` starts as a draft with optional position preferences off.
+Each new event has its own durable object and stable API/receipt namespace;
+renaming a link does not invalidate RSVPs. Use Event details > Sexual position preferences
+to show/hide the optional position checkboxes per event. Existing choices are
+retained when hidden. The bot scopes new event buttons and notifications to the
+correct event, and old unscoped buttons always resolve to the original event.
+Telegram groups must be separate per event.
+
+Named event pages use the same existing welcome-page template and are served
+through a new Worker route `ruffthe.dog/ruffparty/*`. The original page and logo
+are passed through to the site origin. Publish the static site changes and the
+Worker together; verify both the original and named routes after deployment.
+Draft or unknown links return 404; no event directory is exposed publicly.
+These are unlisted links, not password-protected invitations. Custom event
+artwork can be added separately once designs are available.
 
 ### Private Telegram attendee group
 
@@ -186,6 +256,6 @@ archive does not remove members or revoke Telegram links automatically.
 
 The confirmed attendee count always includes Ruff as host. The host appears on the private roster without a remove button and is not double-counted if the RSVP uses Ruff or the host's Telegram handle. Remove and reset buttons require a separate confirmation that expires after five minutes. Clear all guests removes guest names, contact details, and group preferences, but preserves Ruff's automatic host count (one) and the visit count. Clear all visits removes the event's visit receipts and resets its counter to zero, but preserves the guest list. A page that is already open continues to poll without adding a visit; loading or refreshing the page after resetting can record a new visit. Both actions preserve the welcome text, date, time, location, room, map and all Ruff Beacon data.
 
-Guest list numbers are recalculated after removals and waitlist promotions, while internal IDs remain unique and monotonic so an old button cannot remove a different guest. The capacity includes Ruff. New signups wait when full; an opening automatically promotes the earliest waiting guest unless the party is manually marked full or ended. Closing RSVPs blocks new entries, but guests can still manage existing registrations using secret receipts stored in their browser. Each browser can manage up to 32 separate RSVPs, with a fresh name, optional Telegram username, group invitation consent and role preferences for each person. Existing single RSVP receipts are migrated automatically. The browser shows only the names and statuses associated with its receipts and can cancel them individually or all together, without affecting other registrations. Anyone with access to that browser can manage those RSVPs; no contact details or role preferences are exposed. If browser storage is cleared, or an RSVP was manually entered without a receipt, contact the host to cancel. Waitlist promotion is shown on the page and included in owner cancellation alerts, but is not automatically sent to guests through Telegram. The host can check guests in privately; check-ins are not shown on the public page. Ending the party closes RSVPs and hides the room. Archiving saves only aggregate stats, venue, date and schedule privately, removes guest records and resets the page with RSVPs closed. The host count remains one.
+Guest list numbers are recalculated after removals and waitlist promotions, while internal IDs remain unique and monotonic so an old button cannot remove a different guest. The capacity includes Ruff. New signups wait when full; an opening automatically promotes the earliest waiting guest unless the party is manually marked full or ended. Closing RSVPs blocks new entries, but guests can still manage existing registrations using secret receipts stored in their browser. Each browser can manage up to 32 separate RSVPs, with a fresh name, optional Telegram username, group invitation consent and role preferences for each person. Existing single RSVP receipts are migrated automatically. The browser shows only the names and statuses associated with its receipts and can cancel them individually or all together, without affecting other registrations. Anyone with access to that browser can manage those RSVPs; ordinary status responses do not expose contact details or role preferences; using Edit RSVP reveals them only for the selected receipt. If browser storage is cleared, or an RSVP was manually entered without a receipt, contact the host to cancel. Waitlist promotion is shown on the page and included in owner cancellation alerts, but is not automatically sent to guests through Telegram. The host can check guests in privately; check-ins are not shown on the public page. Ending the party closes RSVPs and hides the room. Archiving saves only aggregate stats, venue, date and schedule privately, removes guest records and resets the page with RSVPs closed. The host count remains one.
 
 The event map uses the same orange-and-yellow paw marker and Leaflet map library as Ruff Beacon. It displays the configured event pin only, not Beacon locations or counts.
