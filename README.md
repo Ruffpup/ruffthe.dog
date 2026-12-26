@@ -240,7 +240,9 @@ Only the active, published events explicitly listed by the owner appear there.
 The original birthday is listed by default to keep old invitations useful;
 all other events default to unlisted. Use `/events`, select the event, and
 choose **List on directory** or **Hide from directory**. Listed cards show only
-the title, date and RSVP status. Ending an event removes its card automatically;
+the title, date (a calendar badge on the left) and RSVP status. Confirmed dates
+are ordered earliest first, with known start times ordered within the same date
+and TBD dates last. Ending an event removes its card automatically;
 closing RSVPs or reaching capacity changes the status without removing it.
 Archiving clears the listing setting as part of the existing explicit reset.
 No deploy is needed for visibility or status changes. The directory updates

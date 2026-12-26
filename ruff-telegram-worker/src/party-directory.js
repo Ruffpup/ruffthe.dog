@@ -3,22 +3,40 @@ import { eventCall } from "./event-welcome.js"
 
 const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer"}
 const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
-function dateLabel(value){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(value||""))return "Date: TBD"
+function validDate(value){
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null
   const date=new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date):"Date: TBD"
+  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value?date:null
 }
+function calendarBadge(value){
+  const date=validDate(value)
+  if(!date)return '<div class="event-calendar event-calendar-tbd" aria-label="Date to be determined"><span class="calendar-month">DATE</span><span class="calendar-day">TBD</span></div>'
+  const month=new Intl.DateTimeFormat("en-US",{month:"short",timeZone:"UTC"}).format(date)
+  const label=new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date)
+  return `<time class="event-calendar" datetime="${escapeHtml(value)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="calendar-month">${escapeHtml(month)}</span><span class="calendar-day">${date.getUTCDate()}</span><span class="calendar-year">${date.getUTCFullYear()}</span></time>`
+}
+const startMinute=s=>Number.isInteger(s.schedule?.start)&&s.schedule.start>=0&&s.schedule.start<1440?s.schedule.start:1440
 export async function listedEvents(env){
   const registry=await registryCall(env)
   const states=await Promise.all(registry.events.filter(e=>e.published&&validSlug(e.slug)).map(async e=>({e,s:await eventCall(eventEnv(env,e),"status")})))
-  // Only expose titles, slugs, dates and public RSVP status. Never return owner-state objects.
-  return states.filter(({s})=>s.listed===true&&s.partyStatus!=="ended").map(({e,s})=>({slug:e.slug,title:s.title==="Welcome"?e.title:s.title,date:s.eventDate,status:!s.rsvpOpen?"RSVPs closed":s.atCapacity||s.partyStatus==="full"?"Waitlist open":"RSVPs open"})).sort((a,b)=>(a.date||"9999-99-99").localeCompare(b.date||"9999-99-99")||a.title.localeCompare(b.title))
+  // Sort actual calendar dates before TBD, then known start times (venue-local), then title.
+  // Keep owner-state objects out of the returned directory data.
+  return states.filter(({s})=>s.listed===true&&s.partyStatus!=="ended").map(({e,s})=>({slug:e.slug,title:s.title==="Welcome"?e.title:s.title,date:validDate(s.eventDate)?s.eventDate:null,sortStart:startMinute(s),status:!s.rsvpOpen?"RSVPs closed":s.atCapacity||s.partyStatus==="full"?"Waitlist open":"RSVPs open"}))
+    .sort((a,b)=>(a.date||"9999-99-99").localeCompare(b.date||"9999-99-99")||(a.date&&b.date?a.sortStart-b.sortStart:0)||a.title.localeCompare(b.title)||a.slug.localeCompare(b.slug))
+    .map(({sortStart,...event})=>event)
 }
 const css=`
   .directory-intro { margin-bottom: 22px; }
   .directory-intro h1 { margin: 0 0 10px; }
   .directory-intro p { margin: 0; }
-  .directory-event { display: grid; gap: 13px; }
+  .directory-event { display: grid; grid-template-columns: 86px minmax(0,1fr); align-items: start; gap: 16px; }
+  .directory-event-details { display: grid; min-width: 0; gap: 12px; }
+  .event-calendar { display: flex; flex-direction: column; align-items: stretch; text-align: center; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--field); min-height: 100px; font-variant-numeric: tabular-nums; }
+  .calendar-month { display: block; background: #ffcf44; color: #17130d; padding: 6px 2px; font-size: .8rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+  .calendar-day { display: block; color: var(--ink); font-size: 2rem; font-weight: 800; line-height: 1; padding: 9px 2px 4px; }
+  .calendar-year { display: block; color: var(--muted); font-size: .75rem; padding: 2px 2px 8px; }
+  .event-calendar-tbd .calendar-day { font-size: 1.25rem; flex: 1; display: grid; place-items: center; padding: 8px 2px; color: var(--accent); }
+  @media (max-width: 380px) { .directory-event { grid-template-columns: 68px minmax(0,1fr); gap: 12px; padding: 14px; } .calendar-day { font-size: 1.75rem; } }
   .directory-event h2 { font-size: 1.35rem; margin: 0; overflow-wrap: anywhere; }
   .directory-event p { margin: 0; }
   .event-status { color: var(--accent); font-weight: 700; font-size: .9rem; }
@@ -59,7 +77,7 @@ const script=`<script>
 export function renderDirectory(template,events){
   // Reuse the site's existing theme and header without ever running the guest RSVP JS.
   if(!/<main>\s*[\s\S]*?<\/main>/.test(template)||!template.includes(`data-event-api="${API_PREFIX+LEGACY_EVENT_ID}"`))throw Error("Invalid welcome template")
-  const cards=events.length?events.map(e=>`<article class="card directory-event"><h2>${escapeHtml(e.title)}</h2><p class="muted">${escapeHtml(dateLabel(e.date))}</p><p class="event-status">${escapeHtml(e.status)}</p><a class="event-link" href="/ruffparty/${escapeHtml(e.slug)}" aria-label="View event: ${escapeHtml(e.title)}">View event</a></article>`).join("\n"):'<div class="card directory-empty"><p>No upcoming events at the moment. Check back soon!</p></div>'
+  const cards=events.length?events.map(e=>`<article class="card directory-event">${calendarBadge(e.date)}<div class="directory-event-details"><h2>${escapeHtml(e.title)}</h2><p class="event-status">${escapeHtml(e.status)}</p><a class="event-link" href="/ruffparty/${escapeHtml(e.slug)}" aria-label="View event: ${escapeHtml(e.title)}">View event</a></div></article>`).join("\n"):'<div class="card directory-empty"><p>No upcoming events at the moment. Check back soon!</p></div>'
   const main=`<main><div class="directory-intro"><h1>Ruff Party</h1><p class="muted">Upcoming events</p></div><section id="directory-events" aria-label="Upcoming events">${cards}</section><a id="previous-rsvp" hidden>Manage an existing RSVP</a></main>${script}`
   return template.replace(/<title>[\s\S]*?<\/title>/,"<title>Ruff Party | Ruff the Dog</title>")
     .replace(/<script\b[^>]*src="\/js\/event-welcome\.js[^"\n]*"[^>]*><\/script>/g,"")

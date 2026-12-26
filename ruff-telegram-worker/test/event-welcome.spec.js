@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest"
 import worker from "../src/index.js"
 import { registryCall, eventEnv, eventApi, LEGACY_EVENT_ID } from "../src/event-registry.js"
 import { routedEventPage } from "../src/event-routing.js"
-import { routedDirectoryPage, listedEvents } from "../src/party-directory.js"
+import { routedDirectoryPage, listedEvents, renderDirectory } from "../src/party-directory.js"
 import { EventWelcomeState, EVENT_API, EVENT_URL, eventCall, handleEventCommand, handleEventCallback } from "../src/event-welcome.js"
 
 function harness() {
@@ -19,6 +19,29 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("renders calendar tiles with dates and sorts listed events by date then venue-local start time, with TBD last",async()=>{
+    const {env}=harness()
+    const registry=await registryCall(env),gunge=eventEnv(env,registry.events[1])
+    const saveDate=async(scoped,date)=>{const draft=await eventCall(scoped,"field_start",{kind:"date"});await eventCall(scoped,"field_enter",{token:draft.token,value:date});await eventCall(scoped,"field_save",{token:draft.token})}
+    const saveStart=async(scoped,start)=>{const draft=await eventCall(scoped,"field_start",{kind:"times"});await eventCall(scoped,"field_enter",{token:draft.token,value:start});await eventCall(scoped,"field_enter",{token:draft.token,value:"until"});await eventCall(scoped,"field_save",{token:draft.token})}
+    const create=async(slug,title,date,start)=>{const e=await registryCall(env,"registry_create",{slug,title}),scoped=eventEnv(env,e);await registryCall(env,"registry_publish",{id:e.id,value:true});await eventCall(scoped,"directory_listing",{value:true});if(date)await saveDate(scoped,date);if(start)await saveStart(scoped,start);return scoped}
+    await saveDate(env,"2027-01-22");await saveStart(env,"8:00 PM")
+    await registryCall(env,"registry_publish",{id:"2",value:true});await eventCall(gunge,"directory_listing",{value:true})
+    await create("later","A later event","2027-05-01","9:00 AM")
+    await create("earlier","Z earlier event","2027-01-10","9:00 PM")
+    await create("same-day","Z earlier time","2027-01-22","9:00 AM")
+    await create("unknown-time","A unknown time","2027-01-22",null)
+    const events=await listedEvents(env)
+    expect(events.map(e=>e.slug)).toEqual(["earlier","same-day","borkday","unknown-time","later","gunge500"])
+    expect(events.every(e=>!Object.hasOwn(e,"sortStart"))).toBe(true)
+    const template=`<html><head><title>Welcome</title><style></style></head><body data-event-api="${EVENT_API}"><main>RSVP form</main></body></html>`
+    const html=renderDirectory(template,events)
+    expect(html).toContain('<time class="event-calendar" datetime="2027-01-10"')
+    expect(html).toContain('<span class="calendar-month">Jan</span><span class="calendar-day">10</span><span class="calendar-year">2027</span>')
+    expect(html).toContain('class="event-calendar event-calendar-tbd"')
+    expect(html.indexOf('href="/ruffparty/earlier"')).toBeLessThan(html.indexOf('href="/ruffparty/borkday"'))
+    expect(html.indexOf('href="/ruffparty/later"')).toBeLessThan(html.indexOf('href="/ruffparty/gunge500"'))
+  })
   it("preserves hard returns through the dedicated Telegram webhook, review, save and public event API",async()=>{
     const {env}=harness();configureParty(env);const calls=[]
     vi.stubGlobal("fetch",vi.fn(async(url,init)=>{calls.push(JSON.parse(init.body));return Response.json({ok:true,result:{message_id:1}})}))
