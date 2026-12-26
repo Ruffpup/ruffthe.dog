@@ -15,7 +15,7 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=17"></script>
+  <script defer src="/js/event-welcome.js?v=18"></script>
   <style>
     :root { color-scheme: light; font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji"; --page: #f5f5f5; --ink: #334155; --nav: #334155; --card: #fff; --border: #d4d4d4; --muted: #52525b; --accent: #a74b00; --field: #fafafa; background: var(--page); color: var(--ink); }
     :root.dark { color-scheme: dark; --page: #262626; --ink: #f8f4ef; --nav: #94a3b8; --card: #202020; --border: #3c3c3c; --muted: #c3beb9; --accent: #ffcf44; --field: #151515; }
@@ -217,7 +217,16 @@
             <label class="role-option"><input type="checkbox" name="rolePreferences" value="Side">Side</label>
           </div>
         </fieldset>
-        <small>Providing a Telegram username is optional. If you'd like to join the group chat, enter your own Telegram username and use the Join Telegram group chat button after confirming your RSVP. Each guest requests access with their own Telegram account. Your details and preferences are visible to the host and anyone with access to manage your RSVP in this browser. Other visitors only see the attendee count (including the host).</small>
+        <fieldset id="volunteer-field" class="role-field" hidden>
+          <legend>Volunteer <span class="muted">(optional)</span></legend>
+          <label class="role-option"><input type="checkbox" id="volunteer-opt-in">I'd like to volunteer</label>
+          <small id="volunteer-availability" role="status"></small>
+          <div id="volunteer-options" hidden>
+            <small>Select one or more available positions. Your choices are shared with the host.</small>
+            <div id="volunteer-positions" class="role-options" style="grid-template-columns:1fr"></div>
+          </div>
+        </fieldset>
+        <small>Providing a Telegram username is optional. If you'd like to join the group chat, enter your own Telegram username and use the Join Telegram group chat button after confirming your RSVP. Each guest requests access with their own Telegram account. Your details and preferences are visible to the host and anyone with access to manage your RSVP in this browser. Other visitors only see aggregate attendance and volunteer availability, not your selections.</small>
         <button type="submit" id="rsvp-button" disabled>Count me in</button>
         <button type="button" id="cancel-add-guest" hidden>Cancel adding a guest</button>
       </form>

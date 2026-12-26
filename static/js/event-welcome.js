@@ -9,6 +9,31 @@ const maxReceipts = 32;
 const validReceipt = value => typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 let receipts = [], records = [], latest, busy = false, refreshing = false, addingGuest = false, editingReceipt = null, storageAvailable = true;
 let registrationSignature;
+let volunteerSelected=new Set(), volunteerWant=false, editingVolunteerIds=[];
+function resetVolunteerForm(){volunteerSelected.clear();volunteerWant=false;editingVolunteerIds=[];}
+function renderVolunteerOptions(){
+  const v=latest?.volunteers,field=$("volunteer-field"),opt=$("volunteer-opt-in"),list=$("volunteer-positions");
+  field.hidden=!v?.enabled;
+  if(!v?.enabled)return;
+  const own=editingReceipt?editingVolunteerIds:[];
+  const waiting=editingReceipt?records.find(r=>r.receipt===editingReceipt)?.attendance==="waitlisted":latest.atCapacity;
+  const unavailable=waiting||(!v.remaining&&!own.length)||!v.positions.some(p=>p.remaining||own.includes(p.id));
+  if(unavailable){volunteerWant=false;volunteerSelected.clear();}
+  for(const id of volunteerSelected)if(!v.positions.some(p=>p.id===id&&(p.remaining||own.includes(id))))volunteerSelected.delete(id);
+  opt.checked=volunteerWant;opt.disabled=Boolean(unavailable);
+  $("volunteer-options").hidden=!volunteerWant;
+  $("volunteer-availability").textContent=waiting?"Volunteer signup is available to confirmed attendees.":unavailable?"All volunteer slots are filled. You can still RSVP.":v.remaining===0?"All slots filled; you can edit your existing choices.":`${v.remaining} volunteer spot${v.remaining===1?"":"s"} remaining overall.`;
+  list.replaceChildren();
+  for(const p of v.positions){
+    const label=document.createElement("label"),input=document.createElement("input");
+    label.className="role-option";input.type="checkbox";input.checked=volunteerSelected.has(p.id);
+    input.disabled=!p.remaining&&!own.includes(p.id);
+    input.addEventListener("change",()=>{if(input.checked)volunteerSelected.add(p.id);else volunteerSelected.delete(p.id);});
+    label.append(input,document.createTextNode(`${p.name} — ${p.remaining?p.remaining+" available":own.includes(p.id)?"Your reserved slot":"Full"}`));list.append(label);
+  }
+}
+$("volunteer-opt-in").addEventListener("change",()=>{volunteerWant=$("volunteer-opt-in").checked;if(!volunteerWant)volunteerSelected.clear();renderVolunteerOptions();});
+
 function readReceipts() {
   try {
     const raw = localStorage.getItem(receiptsKey);
@@ -32,7 +57,7 @@ const validGroupInvite = url => typeof url === "string" && /^https:\/\/t\.me\/(?
 const groupDestination = url => url;
 function renderRegistrationList() {
   const list = $("registered-guests");
-  const signature = JSON.stringify([latest?.partyStatus,records.map(r=>[r.receipt,r.name,r.attendance,r.groupJoinStatus,r.groupInvite])]);
+  const signature = JSON.stringify([latest?.partyStatus,records.map(r=>[r.receipt,r.name,r.attendance,r.groupJoinStatus,r.groupInvite,r.volunteerNames])]);
   if (registrationSignature !== signature) {
     list.replaceChildren();
     for (const record of records) {
@@ -43,6 +68,7 @@ function renderRegistrationList() {
       status.textContent = record.attendance === "confirmed" ? "Confirmed" : "Waitlisted — check back for updates";
       status.className = record.attendance === "confirmed" ? "registration-confirmed" : "muted";
       info.append(name,status);
+      if(record.volunteerNames?.length){const roles=document.createElement("small");roles.textContent="Volunteering: "+record.volunteerNames.join(", ");info.append(roles);}
       if (record.groupJoinStatus === "available") {
         const join=document.createElement("button");join.type="button";join.textContent="Join Telegram group chat";join.className="group-join-link";
         join.setAttribute("aria-label",`Join Telegram group chat for ${record.name}`);
@@ -79,7 +105,8 @@ async function editRegistration(record){
     const result=await request({action:"attendance_edit_details",receipt:record.receipt}),details=result.editDetails;
     if(!details||typeof details.name!=="string"||!Array.isArray(details.rolePreferences))throw new Error("Could not load RSVP details.");
     editingReceipt=record.receipt;addingGuest=false;
-    $("rsvp-form").reset();$("guest-name").value=details.name;$("guest-telegram").value=details.telegram||"";
+    $("rsvp-form").reset();resetVolunteerForm();$("guest-name").value=details.name;$("guest-telegram").value=details.telegram||"";
+    editingVolunteerIds=details.volunteerPositions||[];volunteerSelected=new Set(editingVolunteerIds);volunteerWant=Boolean(editingVolunteerIds.length);
     for(const checkbox of $("rsvp-form").querySelectorAll('input[name="rolePreferences"]'))checkbox.checked=details.rolePreferences.includes(checkbox.value);
     $("rsvp-status").textContent="";render(result);$("guest-name").focus();
   }catch(error){$("rsvp-status").textContent=error.message||"Unable to edit this RSVP.";}
@@ -103,7 +130,7 @@ function renderAttendance() {
   const registered = records.length > 0;
   const closed = latest.rsvpOpen === false;
   const full = receipts.length >= maxReceipts;
-  if(editingReceipt&&(!records.some(r=>r.receipt===editingReceipt)||latest.partyStatus==="ended")){editingReceipt=null;$("rsvp-form").reset();}
+  if(editingReceipt&&(!records.some(r=>r.receipt===editingReceipt)||latest.partyStatus==="ended")){editingReceipt=null;$("rsvp-form").reset();resetVolunteerForm();}
   const editing=Boolean(editingReceipt);
   $("rsvp-form").hidden = !editing&&((registered && !addingGuest) || closed || full);
   $("rsvp-button").disabled = busy || refreshing || (!editing&&(closed||full));
@@ -120,6 +147,7 @@ function renderAttendance() {
   $("cancel-add-guest").disabled = busy || refreshing;
   $("receipt-help").hidden = !registered;
   $("storage-warning").hidden = storageAvailable;
+  renderVolunteerOptions();
   renderRegistrationList();
 }
 async function request(data) {
@@ -270,13 +298,15 @@ $("rsvp-form").addEventListener("submit", async event => {
   if (storageAvailable) receipts = readReceipts() ?? receipts;
   const name = $("guest-name").value.trim();
   const rolePreferences = Array.from($("rsvp-form").querySelectorAll('input[name="rolePreferences"]:checked'), input => input.value);
+  const volunteerPositions=latest?.volunteers?.enabled?(volunteerWant?[...volunteerSelected]:[]):undefined;
+  if(latest?.volunteers?.enabled&&volunteerWant&&!volunteerPositions.length){$("rsvp-status").textContent="Choose a volunteer position or uncheck the volunteer option.";return;}
   if(editingReceipt){
     const receipt=editingReceipt;busy=true;renderAttendance();
     try{
-      const result=await request({action:"attendance_edit",receipt,name,telegram:telegramInput.value.trim(),rolePreferences}),guest=result.attendanceRecords?.[0];
+      const result=await request({action:"attendance_edit",receipt,name,telegram:telegramInput.value.trim(),rolePreferences,volunteerPositions}),guest=result.attendanceRecords?.[0];
       if(!guest||!["confirmed","waitlisted"].includes(guest.attendance))throw new Error("Unable to verify your changes.");
       records=records.map(r=>r.receipt===receipt?{...guest,receipt}:r);
-      editingReceipt=null;$("rsvp-form").reset();$("rsvp-status").textContent=`${guest.name}'s RSVP has been updated.`;render(result);
+      editingReceipt=null;$("rsvp-form").reset();resetVolunteerForm();$("rsvp-status").textContent=`${guest.name}'s RSVP has been updated.`;render(result);
     }catch(error){$("rsvp-status").textContent=error.message||"Unable to save changes.";}
     finally{busy=false;renderAttendance();void refresh();}
     return;
@@ -288,7 +318,7 @@ $("rsvp-form").addEventListener("submit", async event => {
   updateReceipts([receipt]);
   busy = true; renderAttendance();
   try {
-    const result = await request({ action: "rsvp", receipt, name, telegram: telegramInput.value.trim(), rolePreferences });
+    const result = await request({ action: "rsvp", receipt, name, telegram: telegramInput.value.trim(), rolePreferences, volunteerPositions });
     if (result.attendance === "host") {
       updateReceipts([],[receipt]);
       $("rsvp-status").textContent = "Ruff is already included as host.";
@@ -298,7 +328,7 @@ $("rsvp-form").addEventListener("submit", async event => {
     } else throw new Error("Unable to verify the new registration.");
     addingGuest = false;
     render(result);
-    $("rsvp-form").reset();
+    $("rsvp-form").reset();resetVolunteerForm();
   } catch (error) {
     if (error.status === 400) updateReceipts([],[receipt]);
     $("rsvp-status").textContent = error.message || "Unable to confirm. Try again.";
@@ -308,14 +338,14 @@ $("register-another").addEventListener("click",()=>{
   editingReceipt=null;
   addingGuest = true;
   $("rsvp-status").textContent = "";
-  $("rsvp-form").reset();
+  $("rsvp-form").reset();resetVolunteerForm();
   renderAttendance();
   $("guest-name").focus();
 });
 $("cancel-add-guest").addEventListener("click",()=>{
   editingReceipt=null;
   addingGuest = false;
-  $("rsvp-form").reset();
+  $("rsvp-form").reset();resetVolunteerForm();
   renderAttendance();
 });
 async function cancelRegistrations(keys, prompt) {
