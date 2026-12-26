@@ -8,6 +8,8 @@ export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
 const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
+const isTbd = value => typeof value === "string" && /^(?:tbd|to be determined|-)$/i.test(value.trim())
+const roomText = value => isTbd(value) ? "" : text(value,100)
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
 const isHost = guest => guestKey(guest.name).replace(/^@/, "") === "ruff" || guestKey(guest.name).replace(/^@/, "") === "ruffninja82" || guest.telegram?.toLowerCase() === "@ruffninja82"
 const attendingGuests = s => s.guests.filter(g => !isHost(g))
@@ -111,7 +113,7 @@ function validEventDate(value) {
   const date = new Date(`${value}T00:00:00Z`)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value
 }
-const displayDate = value => validEventDate(value) ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(new Date(`${value}T00:00:00Z`)) : "Not set"
+const displayDate = value => validEventDate(value) ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(new Date(`${value}T00:00:00Z`)) : "TBD"
 const formatTime = minute => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2,"0")} ${minute < 720 ? "AM" : "PM"}`
 function parseTime(value) {
   if (typeof value !== "string") return null
@@ -121,7 +123,7 @@ function parseTime(value) {
   if (min > 59 || (ap ? h < 1 || h > 12 : h > 23 || m[2] === undefined)) return null
   return (ap ? h % 12 + (ap === "pm" ? 12 : 0) : h) * 60 + min
 }
-const scheduleLabel = schedule => schedule ? `${formatTime(schedule.start)} – ${schedule.end === null ? "Until we finish" : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "")} (venue local time)` : "Not set"
+const scheduleLabel = schedule => schedule ? `${formatTime(schedule.start)} – ${schedule.end === null ? (schedule.endTbd ? "TBD" : "Until we finish") : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "")} (venue local time)` : "TBD"
 
 // Separate SQLite-backed object: no reads or writes to Ruff Beacon or its KV.
 export class EventWelcomeState {
@@ -133,6 +135,7 @@ export class EventWelcomeState {
       const saved = kv.get("event")
       const stored = saved ?? (initialTitle ? {title:initialTitle,rsvpOpen:false,rolePreferencesEnabled:initialRoles} : {})
       const s = {...empty(), listed:!initialTitle, roomReleased:Boolean(stored.room), ...stored}
+      if(isTbd(s.room)){s.room="";s.roomReleased=false}
       s.metrics ||= {baseline:attendingGuests(s).length,webCreated:0,ownerCreated:0,guestCanceled:0,ownerRemoved:0,startedAt:new Date().toISOString()}
       if (op === "status") return publicState(s)
       if (op === "owner") return s
@@ -306,16 +309,19 @@ export class EventWelcomeState {
           let value
           if (draft.kind === "times") {
             const until = draft.phase === "end" && (raw === "until" || /^(until we finish|-)$/i.test(String(raw).trim()))
+            const tbd = isTbd(raw) && !until
             value = typeof data.minute === "number" && Number.isInteger(data.minute) && data.minute >= 0 && data.minute < 1440 ? data.minute : parseTime(raw)
-            if (value === null && !until) return { ...draft, error: "Enter a time like 8:30 PM or 20:30, or use a button." }
-            if (draft.phase === "start") { draft.start = value; draft.phase = "end" }
-            else {
-              if (value === draft.start && !until) return { ...draft, error: "End time must differ from start time, or choose Until we finish." }
-              draft.value = { start: draft.start, end: until ? null : value }; draft.phase = "review"
+            if (value === null && !until && !tbd) return { ...draft, error: "Enter a time like 8:30 PM or 20:30, or choose TBD." }
+            if (draft.phase === "start") {
+              if(tbd){draft.value=null;draft.phase="review"}
+              else {draft.start=value;draft.phase="end"}
+            } else {
+              if (value === draft.start && !until && !tbd) return { ...draft, error: "End time must differ from start time, or choose Until we finish or TBD." }
+              draft.value = { start: draft.start, end: until || tbd ? null : value, ...(tbd ? {endTbd:true} : {}) }; draft.phase = "review"
             }
           } else if (draft.kind === "date") {
-            if (raw !== "-" && !validEventDate(raw)) return { ...draft,error:"Enter a valid date in YYYY-MM-DD format, or choose a date button." }
-            draft.value = raw === "-" ? null : raw; draft.phase = "review"
+            if (!isTbd(raw) && !validEventDate(raw)) return { ...draft,error:"Enter a valid date in YYYY-MM-DD format, or choose TBD." }
+            draft.value = isTbd(raw) ? null : raw; draft.phase = "review"
           } else if (draft.kind === "timezone") {
             const value=String(raw??"").trim()
             if(!validTimeZone(value))return {...draft,error:"Enter an IANA time zone such as America/New_York or Europe/London."}
@@ -347,7 +353,7 @@ export class EventWelcomeState {
               value = parts.length === 2 && parts.every(Boolean) ? { lat: Number(parts[0]), lon: Number(parts[1]) } : null
               if (!validPin(value)) return { ...draft, error: "Enter latitude and longitude, e.g. 33.76 -84.39." }
             } else {
-              value = text(raw, 100)
+              value = draft.kind === "room" ? roomText(raw) : text(raw, 100)
               if (value === null || (draft.kind === "add" && (!value || value === "-" || /[\r\n\t]/.test(value)))) return { ...draft, error: "Enter a valid value within the displayed limit." }
               if (value === "-" && draft.kind !== "add") value = ""
             }
@@ -435,7 +441,7 @@ export class EventWelcomeState {
         if (op === "draft_enter") {
           if (draft.step === "review") return draft
           const field = draft.step
-          const value = data.kind === "keep" ? draft.values[field] : data.kind === "skip" ? (field === "room" ? "" : null) : text(data.value, maxFieldLength[field])
+          const value = data.kind === "keep" ? draft.values[field] : data.kind === "skip" ? (field === "room" ? "" : null) : field === "room" ? roomText(data.value) : text(data.value, maxFieldLength[field])
           if (value === null || value === undefined || (field !== "room" && !value)) return { ...draft, error: `Enter a valid ${field === "location" ? "hotel or venue name" : field === "address" ? "hotel address" : "room number"}.` }
           draft.values[field] = value
           draft.step = fields[fields.indexOf(field) + 1]
@@ -476,13 +482,13 @@ export class EventWelcomeState {
         kv.put("event",s)
         return {...publicState(s),roomAccess:Boolean(receipt&&result.attendance==="confirmed"),...result,...(data.public && result.created ? {newGuest:{name,telegram,groupOptIn,rolePreferences},roleSummary:roleSummary(s)} : {})}
       } else if (op === "location") {
-        const location = text(data.location, 200), address = text(data.address, 350), room = text(data.room, 100)
+        const location = text(data.location, 200), address = text(data.address, 350), room = roomText(data.room)
         if (location === null || address === null || room === null) return { error: "Invalid location details." }
         if (s.location!==location || s.address!==address || s.room!==room) s.roomReleased=false
         Object.assign(s, { location, address, room, pin: validPin(data.pin) ? data.pin : null })
         kv.put("locationDraft", null); kv.put("fieldDraft", null)
       } else if (op === "room" || op === "message") {
-        const value = text(data.value, op === "room" ? 100 : WELCOME_LIMIT)
+        const value = op === "room" ? roomText(data.value) : text(data.value, WELCOME_LIMIT)
         if (value === null) return { error: "Invalid text or too long." }
         if (op === "room" && s.room!==value) s.roomReleased=false
         s[op] = value
@@ -652,13 +658,13 @@ async function sendDraft(send, chatId, draft) {
   const { step, values } = draft
   let prompt, rows = []
   if (step === "review") {
-    prompt = `Review event location before publishing:\n\nHotel / venue: ${values.location}\nAddress: ${values.address}\nRoom: ${values.room || "Not announced"}\n\nThe room stays private until you release it using Room visibility. Publish location now?`
+    prompt = `Review event location before publishing:\n\nHotel / venue: ${values.location}\nAddress: ${values.address}\nRoom: ${values.room || "TBD"}\n\nThe room stays private until you release it using Room visibility. Publish location now?`
     rows.push([draftButton("Publish location", "publish", draft), draftButton("Start over", "restart", draft)])
   } else {
     const prompts = { location: "1/3 — What's the hotel or venue name?", address: "2/3 — What's the full public street address?", room: "3/3 — What's the room or suite number?" }
     prompt = prompts[step] + (values[step] ? `\nCurrent: ${values[step]}` : "") + "\nReply with the new value below."
     if (values[step]) rows.push([draftButton("Keep current", "keep", draft)])
-    if (step === "room") rows.push([draftButton("No room yet", "skip", draft)])
+    if (step === "room") rows.push([draftButton("Room TBD", "skip", draft)])
   }
   rows.push([draftButton("Cancel", "cancel", draft)])
   await send(chatId, (draft.error ? `${draft.error}\n\n` : "") + prompt, { inline_keyboard: rows })
@@ -745,7 +751,7 @@ async function sendFieldDraft(send, chatId, draft) {
   const button = (label, value) => ({text:label, callback_data:`ew:time:${draft.phase}:${value}:${draft.token}`})
   if (draft.phase === "review") {
     const label = {title:"Event title",room:"Room",message:"Welcome text",pin:"Map pin",add:"Add guest",times:"Event times",date:"Event date",timezone:"Event time zone",capacity:"Capacity",contact:"Host contact",expectations:"Party expectations"}[draft.kind]
-    const value = draft.kind === "title" ? draft.value || "Welcome" : draft.kind === "pin" ? `${draft.value.lat}, ${draft.value.lon}` : draft.kind === "times" ? scheduleLabel(draft.value) : draft.kind === "date" ? displayDate(draft.value) : draft.value || "(clear)"
+    const value = draft.kind === "title" ? draft.value || "Welcome" : draft.kind === "pin" ? `${draft.value.lat}, ${draft.value.lon}` : draft.kind === "times" ? scheduleLabel(draft.value) : draft.kind === "date" ? displayDate(draft.value) : draft.kind === "room" ? draft.value || "TBD" : draft.value || "(clear)"
     if (longField(draft.kind) && draft.value) {
       // Send long plain-text previews in Telegram-sized chunks without splitting emoji surrogate pairs.
       let chunk = "", parts = []
@@ -758,19 +764,20 @@ async function sendFieldDraft(send, chatId, draft) {
     if (longField(draft.kind)) rows.push([{text:"Continue editing",callback_data:`ew:resume_message:${draft.token}`}])
   } else if (draft.kind === "times") {
     if (draft.phase === "start") {
-      prompt = "Choose the event start time, or type a custom time like 2:30 PM or 14:30. Times are local to the venue."
+      prompt = "Choose the event start time, or type a custom time like 2:30 PM or 14:30. Times are local to the venue. Choose TBD if the schedule is not confirmed."
+      rows.push([button("Time TBD (start and end)","tbd")])
       const picks = [720,900,1020,1080,1140,1200,1260,1320,1380,0]
       for (let i = 0; i < picks.length; i += 2) rows.push(picks.slice(i,i+2).map(t => button(formatTime(t),t)))
     } else {
-      prompt = `Start: ${formatTime(draft.start)}. Choose an end time, type a custom time, or select Until we finish.`
-      rows.push([button("Until we finish","until")])
+      prompt = `Start: ${formatTime(draft.start)}. Choose an end time, type a custom time, or select Until we finish or TBD.`
+      rows.push([button("Until we finish","until"),button("End time TBD","tbd")])
       for (let i = 1; i <= 4; i += 2) rows.push([i,i+1].map(h => { const minute = (draft.start + h*60)%1440; return button(`${formatTime(minute)} (+${h}h)`,minute) }))
     }
   } else if (draft.kind === "date") {
     const [year,month] = draft.month.split("-").map(Number)
     const dt = new Date(Date.UTC(year, month-1, 1))
     const monthName = new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(dt)
-    prompt = `Choose the event date: ${monthName}. Or type YYYY-MM-DD.`
+    prompt = `Choose the event date: ${monthName}. Or type YYYY-MM-DD or TBD.`
     const days = new Date(Date.UTC(year,month,0)).getUTCDate()
     for (let day=1; day<=days; day+=7) rows.push(Array.from({length:Math.min(7,days-day+1)},(_,i)=>({text:String(day+i),callback_data:`ew:date:${draft.month}-${String(day+i).padStart(2,"0")}:${draft.token}`})))
     const previous = new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7), next = new Date(Date.UTC(year,month,1)).toISOString().slice(0,7)
@@ -778,7 +785,7 @@ async function sendFieldDraft(send, chatId, draft) {
     if (validMonth(previous)) nav.push({text:"Previous month",callback_data:`ew:month:${previous}:${draft.token}`})
     if (validMonth(next)) nav.push({text:"Next month",callback_data:`ew:month:${next}:${draft.token}`})
     if (nav.length) rows.push(nav)
-    rows.push([{text:"Clear event date",callback_data:`ew:date:clear:${draft.token}`}])
+    rows.push([{text:"Date TBD",callback_data:`ew:date:clear:${draft.token}`}])
   } else if (longField(draft.kind)) {
     const label = draft.kind === "message" ? "Welcome text" : "Party expectations"
     const length = draft.parts.join("\n\n").length
@@ -786,7 +793,8 @@ async function sendFieldDraft(send, chatId, draft) {
     if (draft.parts.length) rows.push([{text:`Review ${label.toLowerCase()}`,callback_data:`ew:review_message:${draft.token}`},{text:"Undo last part",callback_data:`ew:undo_message:${draft.token}`}])
     rows.push([{text:`Clear ${label.toLowerCase()}`,callback_data:`ew:clear_message:${draft.token}`}])
   } else {
-    prompt = {timezone:`Current time zone: ${draft.current}. Enter an IANA time zone, for example America/New_York (Atlanta), Europe/London or Europe/Brussels.`,title:`Current title: ${draft.current}\n\nEnter the new event title (up to 100 characters, emoji welcome), or - to restore Welcome.`,room:"Enter the room or suite number. Type - to clear it.",pin:"Enter latitude and longitude, separated by a space or comma. Example: 33.76, -84.39",add:"Enter the guest's name or unique handle.",capacity:"Enter the total capacity, including Ruff, or - for no limit.",contact:"Enter the Telegram handle to display publicly, or - to hide it."}[draft.kind]
+    prompt = {timezone:`Current time zone: ${draft.current}. Enter an IANA time zone, for example America/New_York (Atlanta), Europe/London or Europe/Brussels.`,title:`Current title: ${draft.current}\n\nEnter the new event title (up to 100 characters, emoji welcome), or - to restore Welcome.`,room:"Enter the room or suite number, or select Room TBD.",pin:"Enter latitude and longitude, separated by a space or comma. Example: 33.76, -84.39",add:"Enter the guest's name or unique handle.",capacity:"Enter the total capacity, including Ruff, or - for no limit.",contact:"Enter the Telegram handle to display publicly, or - to hide it."}[draft.kind]
+    if (draft.kind === "room") rows.push([{text:"Room TBD",callback_data:`ew:room_tbd:${draft.token}`}])
   }
   rows.push([{text:"Cancel",callback_data:`ew:cancel_field:${draft.token}`}])
   await send(chatId, (draft.error ? `${draft.error}\n\n` : "") + prompt, {inline_keyboard:rows})
@@ -947,13 +955,19 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     else await sendFieldDraft(send,chatId,result)
     return true
   }
-  const pick = /^ew:time:(start|end):(\d{1,4}|until):([a-f0-9-]{36})$/.exec(callback)
+  const pick = /^ew:time:(start|end):(\d{1,4}|until|tbd):([a-f0-9-]{36})$/.exec(callback)
   if (pick) {
-    const data = {phase:pick[1],token:pick[3],...(pick[2] === "until" ? {value:"until"} : {minute:Number(pick[2])})}
+    const data = {phase:pick[1],token:pick[3],...(["until","tbd"].includes(pick[2]) ? {value:pick[2]} : {minute:Number(pick[2])})}
     const result = await eventCall(env,"field_enter",data)
     if (!result) await send(chatId,"Edit expired. Open /event again.")
     else await sendFieldDraft(send,chatId,result)
     return true
+  }
+  const roomTbd = /^ew:room_tbd:([a-f0-9-]{36})$/.exec(callback)
+  if(roomTbd){
+    const draft=await eventCall(env,"field_get",{token:roomTbd[1]})
+    if(draft?.kind!=="room"||draft.phase!=="input"){await send(chatId,"Room edit expired. Open Update room again.");return true}
+    return sendFieldDraft(send,chatId,await eventCall(env,"field_enter",{token:roomTbd[1],phase:"input",value:"TBD"}))
   }
   const fieldAction = /^ew:(save_field|cancel_field):([a-f0-9-]{36})$/.exec(callback)
   if (fieldAction) {
@@ -961,7 +975,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     if (!result || result.error) await send(chatId,result?.error || "Edit expired. Open /event again.")
     else if (result.canceled) await send(chatId,"Canceled. Published details are unchanged.",eventMenu())
     else if (result.saved === "add") { await send(chatId,result.attendance === "waitlisted" ? "Guest added to waitlist." : "Guest confirmed."); await sendGuestPage(env,send,chatId) }
-    else if (result.saved === "room") await send(chatId,`Room saved. ${result.roomReleased ? "Currently visible." : "Use Release room number to show it."}`,roomMenu(result))
+    else if (result.saved === "room") await send(chatId,`Room saved. ${!result.room ? "Room TBD." : result.roomReleased ? "Currently visible." : "Use Release room number to show it."}`,roomMenu(result))
     else await send(chatId,`Event updated.\n${EVENT_URL}`,eventMenu())
     return true
   }
@@ -1029,14 +1043,14 @@ export async function handleEventCommand(message, env, send, chatId) {
     case "/event_status": {
       const s = await eventCall(env, "status")
       const excerpt = Array.from(s.message).slice(0,600).join("")
-      await send(chatId, `${s.title}\n${EVENT_URL}\n\nLink visits: ${s.visits}\nConfirmed attendees (including Ruff): ${s.confirmed}\nWaitlisted: ${s.waitlisted}\nGuests checked in: ${s.checkedIn}\nCapacity: ${s.capacity ?? "No limit"}\nParty: ${partyStatuses[s.partyStatus]}\nRSVPs: ${s.rsvpOpen ? "Open" : "Closed"}\nLocation: ${s.location || "Not set"}\nAddress: ${s.address || "Not set"}\nRoom: ${s.room || "Not set"} (${s.roomReleased ? "visible" : "hidden"})\nMap: ${s.pin ? `${s.pin.lat}, ${s.pin.lon}` : "Not set"}\nDate: ${displayDate(s.eventDate)}\nTime: ${scheduleLabel(s.schedule)} | ${s.timezone}\nWelcome text: ${excerpt || "Blank"}${excerpt.length < s.message.length ? "… (full text on welcome page)" : ""}`, eventMenu())
+      await send(chatId, `${s.title}\n${EVENT_URL}\n\nLink visits: ${s.visits}\nConfirmed attendees (including Ruff): ${s.confirmed}\nWaitlisted: ${s.waitlisted}\nGuests checked in: ${s.checkedIn}\nCapacity: ${s.capacity ?? "No limit"}\nParty: ${partyStatuses[s.partyStatus]}\nRSVPs: ${s.rsvpOpen ? "Open" : "Closed"}\nLocation: ${s.location || "Not set"}\nAddress: ${s.address || "Not set"}\nRoom: ${s.room || "TBD"} (${s.roomReleased ? "visible" : "hidden"})\nMap: ${s.pin ? `${s.pin.lat}, ${s.pin.lon}` : "Not set"}\nDate: ${displayDate(s.eventDate)}\nTime: ${scheduleLabel(s.schedule)} | ${s.timezone}\nWelcome text: ${excerpt || "Blank"}${excerpt.length < s.message.length ? "… (full text on welcome page)" : ""}`, eventMenu())
       return true
     }
     case "/event_summary": return sendEventSummary(env,send,chatId)
     case "/event_party": case "/event_rsvp": return sendControls(env,send,chatId)
     case "/event_room_visibility": {
       const s=await eventCall(env,"status")
-      await send(chatId,`Room: ${s.room || "Not set"}. ${s.roomReleased ? "Visible to confirmed guests using their RSVP browser." : "Hidden until released."}`,roomMenu(s)); return true
+      await send(chatId,`Room: ${s.room || "TBD"}. ${s.roomReleased ? "Visible to confirmed guests using their RSVP browser." : "Hidden until released."}`,roomMenu(s)); return true
     }
     case "/event_title": case "/event_capacity": case "/event_contact": case "/event_expectations": case "/event_timezone": {
       const draft=await eventCall(env,"field_start",{kind:command.slice(7)})
@@ -1073,10 +1087,10 @@ export async function handleEventCommand(message, env, send, chatId) {
     }
     case "/event_room": case "/event_message":
       if (!arg) return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:command.slice(7)}))
-      result = await eventCall(env, command.slice(7), { value: arg === "-" ? "" : arg }); if(command==="/event_room" && !result.error){await send(chatId,"Room saved. Release it to display it on the welcome page.",roomMenu(result));return true} break
+      result = await eventCall(env, command.slice(7), { value: arg === "-" ? "" : arg }); if(command==="/event_room" && !result.error){await send(chatId,result.room?"Room saved. Release it to display it on the welcome page.":"Room set to TBD.",roomMenu(result));return true} break
     case "/event_clear_location":
       return sendAdminPrompt(env,send,chatId,"clear_location")
-    case "/event_time": case "/event_times": return sendFieldDraft(send,chatId,await eventCall(env,"field_start",{kind:"times"}))
+    case "/event_time": case "/event_times": { const draft=await eventCall(env,"field_start",{kind:"times"}); return sendFieldDraft(send,chatId,arg?await eventCall(env,"field_enter",{token:draft.token,value:arg}):draft) }
     case "/event_date": {
       const draft = await eventCall(env,"field_start",{kind:"date"})
       return sendFieldDraft(send,chatId,arg ? await eventCall(env,"field_enter",{token:draft.token,value:arg}) : draft)

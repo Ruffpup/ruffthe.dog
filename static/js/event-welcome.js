@@ -140,17 +140,16 @@ function renderSchedule(schedule, eventDate,timezone,ended) {
   const date = typeof eventDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(eventDate) ? new Date(`${eventDate}T00:00:00Z`) : null;
   const dateValid = date && Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === eventDate;
   const dateLabel = dateValid ? new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date) : "";
-  showText("event-date", dateLabel);
+  showText("event-date", dateLabel || "Date: TBD");
   $("return-date").textContent = dateLabel ? `on ${dateLabel}` : "on the day of the event";
-  $("event-time").hidden = !valid && !dateValid;
-  $("time-grid").hidden = !valid;
+  $("event-time").hidden = false;
+  $("time-grid").hidden = false;
   $("event-timezone").hidden = !valid;
   $("event-timezone").textContent=`Venue local time (${timezone||"America/New_York"})`;
   $("add-to-calendar").hidden=!dateValid||ended;
   $("add-to-calendar").href=`${api}?calendar=1`;
-  if (!valid) return;
-  $("event-start").textContent = formatTime(schedule.start);
-  $("event-end").textContent = schedule.end === null ? "Until we finish" : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "");
+  $("event-start").textContent = valid ? formatTime(schedule.start) : "TBD";
+  $("event-end").textContent = !valid || schedule.endTbd ? "TBD" : schedule.end === null ? "Until we finish" : formatTime(schedule.end) + (schedule.end < schedule.start ? " (next day)" : "");
 }
 let mapInstance, locationMarker, lastPin;
 function renderMap(pin, venue) {
@@ -209,8 +208,8 @@ function render(s) {
   renderSchedule(s.schedule,s.eventDate,s.timezone,s.partyStatus==="ended");
   showText("location-name", s.location);
   showText("location-address", s.address);
-  showText("location-room", s.room ? `Room: ${s.room}` : "");
-  $("room-pending").hidden = Boolean(s.room || !(s.location || s.address) || s.partyStatus === "ended");
+  showText("location-room", s.room ? `Room: ${s.room}` : !s.roomReleased && s.partyStatus !== "ended" ? "Room: TBD" : "");
+  $("room-pending").hidden = Boolean(s.room || s.partyStatus === "ended");
   showText("expectations-text",s.expectations);
   $("expectations").hidden = !s.expectations;
   const contact = typeof s.contact === "string" && /^@[a-z0-9_]{1,32}$/i.test(s.contact);

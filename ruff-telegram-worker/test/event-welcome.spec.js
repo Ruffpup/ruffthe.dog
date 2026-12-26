@@ -19,6 +19,31 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("supports visible TBD choices for date, both times, end time alone, and room without changing RSVPs",async()=>{
+    const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{}),receipt=crypto.randomUUID()
+    await eventCall(env,"rsvp",{name:"Existing guest",receipt})
+    const action=data=>handleEventCallback(data,env,send,answer,42,"cb")
+    const click=label=>{const b=send.mock.calls.at(-1)[2].inline_keyboard.flat().find(b=>b.text===label);expect(b).toBeTruthy();return action(b.callback_data)}
+    await action("ew:field:date");await click("Date TBD");await click("Save")
+    expect((await eventCall(env,"status")).eventDate).toBeNull()
+    await action("ew:field:times");await click("Time TBD (start and end)");await click("Save")
+    expect((await eventCall(env,"status")).schedule).toBeNull()
+    await action("ew:field:times");await click("8:00 PM");await click("End time TBD");await click("Save")
+    expect((await eventCall(env,"status")).schedule).toEqual({start:1200,end:null,endTbd:true})
+    const d=await eventCall(env,"field_start",{kind:"date"});await eventCall(env,"field_enter",{token:d.token,value:"2027-05-07"});await eventCall(env,"field_save",{token:d.token})
+    const ics=await (await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).text()
+    expect(ics).toContain("End time: TBD.");expect(ics).not.toContain("until we finish");expect(ics).not.toContain("DTEND:")
+    await eventCall(env,"location",{location:"Hotel",address:"Address",room:"123"});await eventCall(env,"room_release",{value:true})
+    await action("ew:field:room");await click("Room TBD");await click("Save")
+    expect(await eventCall(env,"status")).toMatchObject({room:"",roomReleased:false,confirmed:2})
+    expect(await eventCall(env,"room_release",{value:true})).toHaveProperty("error")
+    expect(await eventCall(env,"attendance_status",{receipt})).toMatchObject({attendance:"confirmed"})
+    await handleEventCommand("/event_date TBD",env,send,42);await click("Save")
+    expect((await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).status).toBe(400)
+    await handleEventCommand("/event_times TBD",env,send,42);await click("Save")
+    expect((await eventCall(env,"status")).schedule).toBeNull()
+    await handleEventCommand("/event_room TBD",env,send,42);expect((await eventCall(env,"status")).room).toBe("")
+  })
   it("lists only published, explicitly listed active events without exposing private details or recording visits",async()=>{
     const {env,data}=harness(),receipt=crypto.randomUUID(),registry=await registryCall(env),gunge=registry.events[1],scoped=eventEnv(env,gunge)
     const legacy={title:"Birthday <script>bad</script>",eventDate:"2027-01-22",location:"Private hotel",address:"Secret address",room:"Secret room",roomReleased:true,visits:6,guests:[{id:1,name:"Secret guest",telegram:"@secret",receipt,waiting:false,rolePreferences:["Top"]}],nextGuest:2}
@@ -904,7 +929,7 @@ describe("independent event welcome", () => {
     expect(send.mock.calls.at(-1)[1]).toContain("valid date")
     await handleEventCommand("2027-02-12",env,send,42); await click("Save")
     expect((await eventCall(env,"status")).eventDate).toBe("2027-02-12")
-    await action("ew:field:date"); await click("Clear event date"); await click("Save")
+    await action("ew:field:date"); await click("Date TBD"); await click("Save")
     expect((await eventCall(env,"status")).eventDate).toBeNull()
   })
   it("preserves lengthy welcome paragraphs and emoji across multiple Telegram messages", async () => {

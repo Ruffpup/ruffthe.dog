@@ -196,6 +196,17 @@ the object, or run an archive/reset as part of deploying code. The local
 preview uses separate temporary data and cannot clear production RSVPs.
 Before and after deployment, compare the owner guest list and event summary.
 
+### Details to be determined (TBD)
+
+In Location & timing, choose **Date TBD**, **Time TBD (start and end)**,
+**End time TBD**, or **Room TBD** in the corresponding edit and save it.
+Typing `TBD` is also supported. End time TBD is distinct from Until we finish.
+Missing dates and times display TBD on the guest page; an unknown or unreleased
+room displays TBD until it is announced to confirmed guests. Changes never
+reset RSVPs. The calendar link stays hidden while the date is unknown; a known
+date with no time is exported as a date-only placeholder with TBD in the
+calendar description.
+
 ### Multiple private events
 
 The dedicated bot's **All events** button (or `/events`) lists owner-only

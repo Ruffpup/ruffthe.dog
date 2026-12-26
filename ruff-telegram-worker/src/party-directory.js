@@ -4,9 +4,9 @@ import { eventCall } from "./event-welcome.js"
 const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer"}
 const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))
 function dateLabel(value){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(value||""))return "Date to be announced"
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value||""))return "Date: TBD"
   const date=new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date):"Date to be announced"
+  return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-US",{dateStyle:"full",timeZone:"UTC"}).format(date):"Date: TBD"
 }
 export async function listedEvents(env){
   const registry=await registryCall(env)

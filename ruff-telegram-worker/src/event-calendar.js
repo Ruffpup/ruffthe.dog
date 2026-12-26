@@ -36,7 +36,7 @@ export function eventCalendar(s,eventUrl,defaultUid,now=new Date()) {
     lines.push(`DTSTART:${utcStamp(startInstant)}`)
     if(end){const endInstant=localInstant(date,schedule.end+(schedule.end<=schedule.start?1440:0),zone);lines.push(`DTEND:${utcStamp(endInstant)}`)}
   }else lines.push(`DTSTART;VALUE=DATE:${date.replace(/-/g,"")}`)
-  const description=["Check the event page for the latest details and any private room number." ,...(start&&!end?["End time: until we finish."]:[]),eventUrl].join("\n")
+  const description=["Check the event page for the latest details and any private room number." ,...(!start?["Start and end times: TBD."]:!end?[schedule.endTbd?"End time: TBD.":"End time: until we finish."]:[]),eventUrl].join("\n")
   lines.push(`LOCATION:${escapeText([s.location,s.address].filter(Boolean).join(", "))}`,`DESCRIPTION:${escapeText(description)}`,`URL:${eventUrl}`,"CLASS:PRIVATE","END:VEVENT","END:VCALENDAR")
   return lines.map(fold).join("\r\n")+"\r\n"
 }
