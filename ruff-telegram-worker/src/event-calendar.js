@@ -30,7 +30,7 @@ export function eventCalendar(s,eventUrl,defaultUid,now=new Date()) {
   const schedule=s.schedule
   const start=Number.isInteger(schedule?.start)&&schedule.start>=0&&schedule.start<1440
   const end=Number.isInteger(schedule?.end)&&schedule.end>=0&&schedule.end<1440
-  const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ruffthe.dog//Ruff Party//EN","CALSCALE:GREGORIAN","BEGIN:VEVENT",`UID:${s.calendarUid||defaultUid}@ruffthe.dog`,`DTSTAMP:${utcStamp(now)}`,`SUMMARY:${escapeText(s.title||"Welcome")}`]
+  const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ruffthe.dog//Ruff Events//EN","CALSCALE:GREGORIAN","BEGIN:VEVENT",`UID:${s.calendarUid||defaultUid}@ruffthe.dog`,`DTSTAMP:${utcStamp(now)}`,`SUMMARY:${escapeText(s.title||"Welcome")}`]
   if(start){
     const startInstant=localInstant(date,schedule.start,zone)
     lines.push(`DTSTART:${utcStamp(startInstant)}`)

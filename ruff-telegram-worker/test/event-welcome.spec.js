@@ -39,8 +39,8 @@ describe("independent event welcome", () => {
     expect(html).toContain('<time class="event-calendar" datetime="2027-01-10"')
     expect(html).toContain('<span class="calendar-month">Jan</span><span class="calendar-day">10</span><span class="calendar-year">2027</span>')
     expect(html).toContain('class="event-calendar event-calendar-tbd"')
-    expect(html.indexOf('href="/ruffparty/earlier"')).toBeLessThan(html.indexOf('href="/ruffparty/borkday"'))
-    expect(html.indexOf('href="/ruffparty/later"')).toBeLessThan(html.indexOf('href="/ruffparty/gunge500"'))
+    expect(html.indexOf('href="/ruffevents/earlier"')).toBeLessThan(html.indexOf('href="/ruffevents/borkday"'))
+    expect(html.indexOf('href="/ruffevents/later"')).toBeLessThan(html.indexOf('href="/ruffevents/gunge500"'))
   })
   it("preserves hard returns through the dedicated Telegram webhook, review, save and public event API",async()=>{
     const {env}=harness();configureParty(env);const calls=[]
@@ -95,9 +95,9 @@ describe("independent event welcome", () => {
     const legacy={title:"Birthday <script>bad</script>",eventDate:"2027-01-22",location:"Private hotel",address:"Secret address",room:"Secret room",roomReleased:true,visits:6,guests:[{id:1,name:"Secret guest",telegram:"@secret",receipt,waiting:false,rolePreferences:["Top"]}],nextGuest:2}
     data.set("event",structuredClone(legacy))
     const template=()=>Promise.resolve(new Response(`<html><head><title>Welcome</title><script defer src="/js/event-welcome.js?v=15"></script><style></style></head><body data-event-api="${EVENT_API}"><header>Header</header><main>RSVP form</main></body></html>`))
-    const get=()=>routedDirectoryPage(new Request("https://ruffthe.dog/ruffparty/"),env,template)
+    const get=()=>routedDirectoryPage(new Request("https://ruffthe.dog/ruffevents/"),env,template)
     const res=await get(),html=await res.text();expect(res.headers.get("x-robots-tag")).toContain("noindex");expect(res.headers.get("cache-control")).toBe("no-store")
-    expect(html).toContain("Birthday &lt;script&gt;bad&lt;/script&gt;");expect(html).toContain('href="/ruffparty/borkday"');expect(html).not.toMatch(/Secret guest|Secret room|Secret address|Private hotel|@secret|Gunge 500|RSVP form|src="\/js\/event-welcome.js/)
+    expect(html).toContain("Birthday &lt;script&gt;bad&lt;/script&gt;");expect(html).toContain('href="/ruffevents/borkday"');expect(html).not.toMatch(/Secret guest|Secret room|Secret address|Private hotel|@secret|Gunge 500|RSVP form|src="\/js\/event-welcome.js/)
     expect(data.get("event")).toEqual(legacy)
     await eventCall(scoped,"directory_listing",{value:true});expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
     await eventCall(scoped,"directory_listing",{value:false});await registryCall(env,"registry_publish",{id:gunge.id,value:true});expect((await listedEvents(env)).map(e=>e.slug)).toEqual(["borkday"])
@@ -108,7 +108,7 @@ describe("independent event welcome", () => {
     const archive=await eventCall(scoped,"admin_prompt",{kind:"archive"});await eventCall(scoped,"admin_confirm",{token:archive.token});expect(await listedEvents(env)).toEqual([])
     expect(await (await get()).text()).toContain("No upcoming events")
     expect(await eventCall(env,"owner")).toMatchObject({visits:6,guests:legacy.guests})
-    expect(await (await worker.fetch(request({action:"attendance_link",receipts:[receipt]}),env)).json()).toEqual({eventLink:"/ruffparty/borkday"})
+    expect(await (await worker.fetch(request({action:"attendance_link",receipts:[receipt]}),env)).json()).toEqual({eventLink:"/ruffevents/borkday"})
     expect(await (await worker.fetch(request({action:"attendance_link",receipts:[crypto.randomUUID()]}),env)).json()).toEqual({eventLink:null})
     expect((await worker.fetch(request({action:"directory_listing",value:true}),env)).status).toBe(400)
   })
@@ -148,15 +148,15 @@ describe("independent event welcome", () => {
     const post=(body)=>worker.fetch(new Request(fresh(),{method:"POST",headers:{Origin:"https://ruffthe.dog","Content-Type":"application/json"},body:JSON.stringify(body)}),env)
     expect((await worker.fetch(fresh(),env)).status).toBe(404)
     const template=()=>Promise.resolve(new Response(`<body data-event-api="${EVENT_API}">`))
-    expect((await routedEventPage(new Request("https://ruffthe.dog/ruffparty/gunge500"),env,template)).status).toBe(404)
-    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/borkday"),env,template)).text()).toContain(EVENT_API)
+    expect((await routedEventPage(new Request("https://ruffthe.dog/ruffevents/gunge500"),env,template)).status).toBe(404)
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffevents/borkday"),env,template)).text()).toContain(EVENT_API)
     await eventCall(scoped,"rsvp_open",{value:true});await registryCall(env,"registry_publish",{id:gunge.id,value:true})
     expect(await (await post({action:"attendance_status",receipt})).json()).toMatchObject({attendance:"none",confirmed:1})
     expect(await (await post({action:"rsvp",name:"Original",receipt:other,rolePreferences:["Top"]})).json()).toMatchObject({attendance:"confirmed",confirmed:2,rolePreferencesEnabled:false})
     expect((await eventCall(scoped,"owner")).guests[0]).not.toHaveProperty("rolePreferences")
-    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/GUNGE500/"),env,template)).text()).toContain(eventApi(gunge))
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffevents/GUNGE500/"),env,template)).text()).toContain(eventApi(gunge))
     const renamed=await registryCall(env,"registry_slug",{id:gunge.id,slug:"glow"});expect(renamed.aliases).toContain("gunge500")
-    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffparty/gunge500"),env,template)).text()).toContain("/ruffparty/glow")
+    expect(await (await routedEventPage(new Request("https://ruffthe.dog/ruffevents/gunge500"),env,template)).text()).toContain("/ruffevents/glow")
     expect((await registryCall(env,"registry_create",{slug:"gunge500",title:"Duplicate"})).error).toBeTruthy()
     const clear=await eventCall(scoped,"admin_prompt",{kind:"clear_guests"});await eventCall(scoped,"admin_confirm",{token:clear.token})
     expect(await eventCall(scoped,"status")).toMatchObject({confirmed:1});expect(await eventCall(env,"status")).toMatchObject({confirmed:2,visits:1})
@@ -279,7 +279,7 @@ describe("independent event welcome", () => {
       await hook({message:{...selected,chat_shared:{...selected.chat_shared,request_id:reply.request_id+1}}})
       expect(calls.filter(c=>c.method==="createChatInviteLink")).toHaveLength(0)
       await hook({message:selected})
-      expect(calls.filter(c=>c.method==="createChatInviteLink")).toEqual([{method:"createChatInviteLink",body:{chat_id:-100123,name:"Ruff Party RSVPs",creates_join_request:true}}])
+      expect(calls.filter(c=>c.method==="createChatInviteLink")).toEqual([{method:"createChatInviteLink",body:{chat_id:-100123,name:"Ruff Events RSVPs",creates_join_request:true}}])
       expect((await eventCall(env,"owner")).groupChat).toEqual({chatId:-100123,invite})
       expect(calls.at(-1).body.text).toContain("Event group connected")
       await hook({message:selected});expect(calls.filter(c=>c.method==="createChatInviteLink")).toHaveLength(1)
@@ -904,7 +904,7 @@ describe("independent event welcome", () => {
   it("uses a compact dashboard with categorized event actions and back navigation", async () => {
     const {env} = harness(), send = vi.fn(async()=>{}), answer = vi.fn(async()=>{})
     await handleEventCommand("/event",env,send,42)
-    expect(EVENT_URL).toBe("https://ruffthe.dog/ruffparty/")
+    expect(EVENT_URL).toBe("https://ruffthe.dog/ruffevents/")
     expect(send.mock.calls[0][1]).toContain(EVENT_URL)
     const root = send.mock.calls[0][2].inline_keyboard.flat()
     expect(root).toHaveLength(8)
@@ -1290,4 +1290,68 @@ it("reports current confirmed percentage mix including Ruff, keeping flexible gu
     await set("capacity","5");await set("role_capacity","100 0")
     expect((await eventCall(env,"summary")).roleCapacitySummary).toContain("Guest-only mix (Ruff excluded) (2): Top 50% (1) | Bottom/Side/unspecified 0% (0) | Flexible 50% (1)")
   }finally{vi.unstubAllGlobals()}
+})
+
+
+describe("Ruff Events backward compatibility",()=>{
+  it("redirects old bookmarked URLs with the full slug, query and trailing slash unchanged",async()=>{
+    const {env}=harness()
+    for(const [old,target] of [
+      ["/ruffparty","/ruffevents/"],
+      ["/ruffparty/","/ruffevents/"],
+      ["/ruffparty/index.html","/ruffevents/"],
+      ["/ruffparty/borkday?utm_source=nfc","/ruffevents/borkday?utm_source=nfc"],
+      ["/ruffparty/gunge500/?from=bookmark","/ruffevents/gunge500/?from=bookmark"],
+      ["/ruffparty/old-alias","/ruffevents/old-alias"],
+      ["/ruffevents","/ruffevents/"]
+    ]){
+      const response=await worker.fetch(new Request("https://ruffthe.dog"+old),env)
+      expect(response.status).toBe(308)
+      expect(response.headers.get("location")).toBe("https://ruffthe.dog"+target)
+      expect(response.headers.get("x-robots-tag")).toContain("noindex")
+      expect(response.headers.get("cache-control")).toBe("no-store")
+    }
+    const head=await worker.fetch(new Request("https://ruffthe.dog/ruffparty/borkday",{method:"HEAD"}),env)
+    expect(head.status).toBe(308)
+    expect(await head.text()).toBe("")
+    const post=await worker.fetch(new Request("https://ruffthe.dog/ruffparty/borkday",{method:"POST"}),env)
+    expect(post.status).toBe(405)
+  })
+  it("loads the existing deployed template during Worker-first rollout and preserves RSVP receipts, room access and calendar UID",async()=>{
+    const {env}=harness()
+    const receipt=crypto.randomUUID()
+    await eventCall(env,"rsvp",{name:"Existing guest",telegram:"@existing",receipt,rolePreferences:["Top"]})
+    await eventCall(env,"location",{location:"Hotel",address:"123 Street",room:"456"})
+    await eventCall(env,"room_release",{value:true})
+    const date=await eventCall(env,"field_start",{kind:"date"})
+    await eventCall(env,"field_enter",{token:date.token,value:"2027-01-22"})
+    await eventCall(env,"field_save",{token:date.token})
+    const oldTemplate=`<html><head><title>Welcome</title><style></style></head><body data-event-api="${EVENT_API}"><main>OLD TEMPLATE</main></body></html>`
+    const newTemplate=oldTemplate.replace("OLD TEMPLATE","NEW TEMPLATE")
+    let newPublished=false
+    const originFetch=vi.fn(async url=>url==="https://ruffthe.dog/ruffevents/"?(newPublished?new Response(newTemplate):new Response("not yet published",{status:404})):url==="https://ruffthe.dog/ruffparty/"?new Response(oldTemplate):new Response("not found",{status:404}))
+    vi.stubGlobal("fetch",originFetch)
+    try{
+      const oldLink=await worker.fetch(new Request("https://ruffthe.dog/ruffparty/borkday"),env)
+      const page=await worker.fetch(new Request(oldLink.headers.get("Location")),env)
+      expect(page.status).toBe(200)
+      const html=await page.text()
+      expect(html).toContain("OLD TEMPLATE")
+      expect(html).toContain(`data-event-api="${EVENT_API}"`)
+      expect(html).toContain('data-event-url="https://ruffthe.dog/ruffevents/borkday"')
+      expect(originFetch.mock.calls.map(c=>c[0])).toEqual(["https://ruffthe.dog/ruffevents/","https://ruffthe.dog/ruffparty/"])
+      const initialCalendar=await (await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).text()
+      expect(initialCalendar).toMatch(/^UID:.+$/m)
+      newPublished=true;originFetch.mockClear()
+      expect(await (await worker.fetch(new Request("https://ruffthe.dog/ruffevents/borkday"),env)).text()).toContain("NEW TEMPLATE")
+      expect(originFetch.mock.calls.map(c=>c[0])).toEqual(["https://ruffthe.dog/ruffevents/"])
+      const status=await (await worker.fetch(request({action:"attendance_group_status",receipts:[receipt]}),env)).json()
+      expect(status).toMatchObject({room:"456",confirmed:2,attendanceRecords:[{name:"Existing guest",attendance:"confirmed"}]})
+      expect(await (await worker.fetch(request({action:"attendance_link",receipts:[receipt]}),env)).json()).toEqual({eventLink:"/ruffevents/borkday"})
+      const currentCalendar=await (await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).text()
+      expect(currentCalendar.match(/^UID:.*$/m)?.[0]).toBe(initialCalendar.match(/^UID:.*$/m)?.[0])
+      expect(await (await worker.fetch(request({action:"attendance_edit",receipt,name:"Returning guest",telegram:"@existing",rolePreferences:["Top"]}),env)).json()).toMatchObject({confirmed:2,attendanceRecords:[{name:"Returning guest",attendance:"confirmed"}]})
+      expect(await (await worker.fetch(request({action:"attendance_cancel",receipt}),env)).json()).toMatchObject({attendance:"none",confirmed:1})
+    }finally{vi.unstubAllGlobals()}
+  })
 })

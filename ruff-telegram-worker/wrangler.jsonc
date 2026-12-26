@@ -21,7 +21,10 @@
       "pattern": "ruffthe.dog/telegram/*",
       "zone_name": "ruffthe.dog"
     },
-    { "pattern": "ruffthe.dog/ruffparty/*", "zone_name": "ruffthe.dog" }
+    { "pattern": "ruffthe.dog/ruffparty", "zone_name": "ruffthe.dog" },
+    { "pattern": "ruffthe.dog/ruffparty/*", "zone_name": "ruffthe.dog" },
+    { "pattern": "ruffthe.dog/ruffevents", "zone_name": "ruffthe.dog" },
+    { "pattern": "ruffthe.dog/ruffevents/*", "zone_name": "ruffthe.dog" }
   ],
   "durable_objects": {
     "bindings": [

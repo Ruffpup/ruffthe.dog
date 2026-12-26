@@ -1,4 +1,5 @@
-import { BASE_URL, API_PREFIX, LEGACY_EVENT_ID, eventEnv, registryCall, validSlug } from "./event-registry.js"
+import { EVENT_PATH, API_PREFIX, LEGACY_EVENT_ID, eventEnv, registryCall, validSlug } from "./event-registry.js"
+import { loadEventTemplate } from "./event-routing.js"
 import { eventCall } from "./event-welcome.js"
 
 const headers={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer"}
@@ -57,7 +58,7 @@ const script=`<script>
       const response=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"attendance_link",receipts}),cache:"no-store"});
       if(!response.ok)return;
       const {eventLink}=await response.json();
-      if(typeof eventLink==="string"&&/^\\/ruffparty\\/[a-z0-9-]+$/.test(eventLink)){link.href=eventLink;link.hidden=false;}
+      if(typeof eventLink==="string"&&/^\\/(?:ruffevents|ruffparty)\\/[a-z0-9-]+$/.test(eventLink)){link.href=eventLink;link.hidden=false;}
     } catch {}
   }
   legacyReceiptLink();
@@ -77,21 +78,21 @@ const script=`<script>
 export function renderDirectory(template,events){
   // Reuse the site's existing theme and header without ever running the guest RSVP JS.
   if(!/<main>\s*[\s\S]*?<\/main>/.test(template)||!template.includes(`data-event-api="${API_PREFIX+LEGACY_EVENT_ID}"`))throw Error("Invalid welcome template")
-  const cards=events.length?events.map(e=>`<article class="card directory-event">${calendarBadge(e.date)}<div class="directory-event-details"><h2>${escapeHtml(e.title)}</h2><p class="event-status">${escapeHtml(e.status)}</p><a class="event-link" href="/ruffparty/${escapeHtml(e.slug)}" aria-label="View event: ${escapeHtml(e.title)}">View event</a></div></article>`).join("\n"):'<div class="card directory-empty"><p>No upcoming events at the moment. Check back soon!</p></div>'
-  const main=`<main><div class="directory-intro"><h1>Ruff Party</h1><p class="muted">Upcoming events</p></div><section id="directory-events" aria-label="Upcoming events">${cards}</section><a id="previous-rsvp" hidden>Manage an existing RSVP</a></main>${script}`
-  return template.replace(/<title>[\s\S]*?<\/title>/,"<title>Ruff Party | Ruff the Dog</title>")
+  const cards=events.length?events.map(e=>`<article class="card directory-event">${calendarBadge(e.date)}<div class="directory-event-details"><h2>${escapeHtml(e.title)}</h2><p class="event-status">${escapeHtml(e.status)}</p><a class="event-link" href="${EVENT_PATH}${escapeHtml(e.slug)}" aria-label="View event: ${escapeHtml(e.title)}">View event</a></div></article>`).join("\n"):'<div class="card directory-empty"><p>No upcoming events at the moment. Check back soon!</p></div>'
+  const main=`<main><div class="directory-intro"><h1>Ruff Events</h1><p class="muted">Upcoming events</p></div><section id="directory-events" aria-label="Upcoming events">${cards}</section><a id="previous-rsvp" hidden>Manage an existing RSVP</a></main>${script}`
+  return template.replace(/<title>[\s\S]*?<\/title>/,"<title>Ruff Events | Ruff the Dog</title>")
     .replace(/<script\b[^>]*src="\/js\/event-welcome\.js[^"\n]*"[^>]*><\/script>/g,"")
     .replace(/<(?:script|link)\b[^>]*(?:src|href)="https:\/\/unpkg\.com\/leaflet[^"\n]*"[^>]*>(?:<\/script>)?/g,"")
     .replace(/<body\s+data-event-api="[^"]+">/,"<body>")
     .replace("</style>",css+"</style>")
     .replace(/<main>\s*[\s\S]*?<\/main>/,()=>main)
 }
-export async function routedDirectoryPage(request,env,loadTemplate=()=>fetch(BASE_URL,{headers:{Accept:"text/html"}})){
+export async function routedDirectoryPage(request,env,loadTemplate=loadEventTemplate){
   if(!["GET","HEAD"].includes(request.method))return new Response("Method not allowed",{status:405,headers})
   try{
     const [template,events]=await Promise.all([loadTemplate(),listedEvents(env)])
     if(!template.ok)throw Error("Template unavailable")
     const html=renderDirectory(await template.text(),events)
     return new Response(request.method==="HEAD"?null:html,{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}})
-  }catch{return new Response("Ruff Party is temporarily unavailable. Please try again shortly.",{status:503,headers})}
+  }catch{return new Response("Ruff Events is temporarily unavailable. Please try again shortly.",{status:503,headers})}
 }

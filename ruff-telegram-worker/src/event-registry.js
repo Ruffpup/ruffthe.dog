@@ -1,6 +1,9 @@
 // The registry uses its own Durable Object; the original event identity never changes.
 export const LEGACY_EVENT_ID = "7a8e28fb9c05fee6c7d3ee1c9d9bfbc0"
-export const BASE_URL = "https://ruffthe.dog/ruffparty/"
+export const EVENT_PATH = "/ruffevents/"
+export const LEGACY_PATH = "/ruffparty/"
+export const BASE_URL = "https://ruffthe.dog"+EVENT_PATH
+export const LEGACY_BASE_URL = "https://ruffthe.dog"+LEGACY_PATH
 export const API_PREFIX = "/telegram/event-welcome/"
 const REGISTRY_ID = "ruff-party-registry-v1"
 const seed = () => ({active:"1",creating:false,next:3,events:[{id:"1",slug:"borkday",aliases:[],title:"Ruff's Borkday After Dark",published:true},{id:"2",slug:"gunge500",aliases:[],title:"Gunge 500",published:false,rolePreferencesEnabled:false}]})
@@ -38,7 +41,7 @@ export function scopeKeyboard(env,markup){
   if(!markup?.inline_keyboard)return markup
   const e=env.PARTY_EVENT
   return {...markup,inline_keyboard:markup.inline_keyboard.map(row=>row.map(b=>{
-    if(b.url===BASE_URL&&e)return {...b,url:eventUrl(env)}
+    if((b.url===BASE_URL||b.url===LEGACY_BASE_URL)&&e)return {...b,url:eventUrl(env)}
     if(e&&e.id!=="1"&&b.callback_data?.startsWith("ew:")){
       const callback_data=`e${e.id}:${b.callback_data}`
       if(new TextEncoder().encode(callback_data).length>64)throw Error("Event callback too long")
@@ -47,4 +50,4 @@ export function scopeKeyboard(env,markup){
     return b
   }))}
 }
-export function scopedSend(env,send){return (chat,text,markup,...rest)=>send(chat,(env.PARTY_EVENT?`Event: ${env.PARTY_EVENT.slug}\n\n`:"")+text.replace(/https:\/\/ruffthe\.dog\/ruffparty\/(?![a-z0-9-])/gi,eventUrl(env)),scopeKeyboard(env,markup),...rest)}
+export function scopedSend(env,send){return (chat,text,markup,...rest)=>send(chat,(env.PARTY_EVENT?`Event: ${env.PARTY_EVENT.slug}\n\n`:"")+text.replace(/https:\/\/ruffthe\.dog\/(?:ruffevents|ruffparty)\/(?![a-z0-9-])/gi,eventUrl(env)),scopeKeyboard(env,markup),...rest)}

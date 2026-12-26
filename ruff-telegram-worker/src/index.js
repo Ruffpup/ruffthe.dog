@@ -10,9 +10,9 @@ import { createStorage } from "./storage.js"
 import { createStats } from "./stats.js"
 import { publicMapStats } from "./map-stats.js"
 import { handleEventCommand, handleEventCallback } from "./event-welcome.js"
-import { routedEventApi, routedEventPage } from "./event-routing.js"
+import { routedEventApi, routedEventPage, eventPageRedirect } from "./event-routing.js"
 import { routedDirectoryPage } from "./party-directory.js"
-import { API_PREFIX } from "./event-registry.js"
+import { API_PREFIX, EVENT_PATH, LEGACY_PATH } from "./event-registry.js"
 export { EventWelcomeState } from "./event-welcome.js"
 import {
   WORKER_VERSION,
@@ -34,9 +34,11 @@ export default {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname
     if (pathname.startsWith(API_PREFIX)) return routedEventApi(request, env, ctx)
-    if (pathname.startsWith("/ruffparty/")) {
-      if (pathname==="/ruffparty/") return routedDirectoryPage(request,env)
-      if (pathname==="/ruffparty/logo.png") return fetch(request)
+    const redirect=eventPageRedirect(request)
+    if(redirect)return redirect
+    if(pathname===LEGACY_PATH+"logo.png"||pathname===EVENT_PATH+"logo.png")return fetch(request)
+    if (pathname.startsWith(EVENT_PATH)) {
+      if (pathname===EVENT_PATH) return routedDirectoryPage(request,env)
       return routedEventPage(request,env)
     }
     if (pathname.startsWith(PARTY_WEBHOOK_PREFIX)) return partyWebhook(request,env)
@@ -117,7 +119,7 @@ export default {
       if (callbackData) {
         if (partyCredentials(env)) {
           if (callbackData.startsWith("ew:")) {
-            await answerCallback(callbackId,"Ruff Party controls have moved to the Ruff Party bot.")
+            await answerCallback(callbackId,"Ruff Events controls have moved to the Ruff Events bot.")
             return new Response("ok")
           }
         } else if (await handleEventCallback(callbackData, env, sendMessage, answerCallback, callbackChatId, callbackId)) return new Response("ok")
@@ -415,7 +417,7 @@ export default {
 
       if (partyCredentials(env)) {
         if (/^\/event(?:_\w+)?(?:\s|$|@)/.test(message)) {
-          await sendMessage(chatId,"Ruff Party controls have moved to the separate Ruff Party bot. Type /event there.")
+          await sendMessage(chatId,"Ruff Events controls have moved to the separate Ruff Events bot. Type /event there.")
           return new Response("ok")
         }
       } else if (await handleEventCommand(message, env, sendMessage, chatId)) return new Response("ok")

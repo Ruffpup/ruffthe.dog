@@ -1,4 +1,4 @@
-// Local-only Ruff Party preview. No Cloudflare credentials, database or Telegram calls.
+// Local-only Ruff Events preview. No Cloudflare credentials, database or Telegram calls.
 import http from "node:http"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
@@ -6,14 +6,14 @@ import { readFile } from "node:fs/promises"
 import { fileURLToPath } from "node:url"
 import { EventWelcomeState, EVENT_API } from "../ruff-telegram-worker/src/event-welcome.js"
 import { routedDirectoryPage } from "../ruff-telegram-worker/src/party-directory.js"
-import { routedEventApi, routedEventPage } from "../ruff-telegram-worker/src/event-routing.js"
+import { routedEventApi, routedEventPage, eventPageRedirect } from "../ruff-telegram-worker/src/event-routing.js"
 import { LEGACY_EVENT_ID, API_PREFIX, registryCall } from "../ruff-telegram-worker/src/event-registry.js"
 import { partyWebhook } from "../ruff-telegram-worker/src/party-bot.js"
 
 const port = Number(process.env.PARTY_PREVIEW_PORT || 8788)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid PARTY_PREVIEW_PORT")
 const origin = `http://127.0.0.1:${port}`
-const db = new Map([["event", {title:"Ruff Party — LOCAL TEST",message:"Welcome to the local preview! 🐾\n\nAll RSVPs here are test data.",location:"Demo hotel",address:"Example address",room:"TEST",roomReleased:true,eventDate:"2027-01-22",schedule:{start:1200,end:null}}]])
+const db = new Map([["event", {title:"Ruff Events — LOCAL TEST",message:"Welcome to the local preview! 🐾\n\nAll RSVPs here are test data.",location:"Demo hotel",address:"Example address",room:"TEST",roomReleased:true,eventDate:"2027-01-22",schedule:{start:1200,end:null}}]])
 const storage = {kv:{get:key=>structuredClone(db.get(key)),put:(key,value)=>db.set(key,structuredClone(value)),delete:key=>db.delete(key),list:({prefix=""}={})=>new Map([...db].filter(([key])=>key.startsWith(prefix)))},transactionSync:fn=>fn()}
 const objects=new Map([[LEGACY_EVENT_ID,new EventWelcomeState({storage})]])
 function object(name){if(!objects.has(name)){const data=new Map();objects.set(name,new EventWelcomeState({storage:{kv:{get:k=>structuredClone(data.get(k)),put:(k,v)=>data.set(k,structuredClone(v)),delete:k=>data.delete(k),list:({prefix=""}={})=>new Map([...data].filter(([k])=>k.startsWith(prefix)))},transactionSync:fn=>fn()}}))}return objects.get(name)}
@@ -44,6 +44,7 @@ globalThis.fetch = async (url,init) => {
 }
 
 const files = new Map([
+  ["/ruffevents/logo.png",["../static/ruffevents/logo.png","image/png"]],
   ["/ruffparty/logo.png",["../static/ruffparty/logo.png","image/png"]],
   ["/js/event-welcome.js",["../static/js/event-welcome.js","text/javascript; charset=utf-8"]],
   ["/_preview/",["./party-preview.html","text/html; charset=utf-8"]]
@@ -68,14 +69,16 @@ async function handleRequest(req,res){
     if (req.headers.host !== `127.0.0.1:${port}`) return reply(res,403,"Use the printed local URL.")
     if (req.method === "POST" && req.headers.origin !== origin) return reply(res,403,"Local origin required.")
     const path = new URL(req.url,origin).pathname
-    if (path === "/" || path === "/ruffparty") {res.writeHead(302,{Location:"/ruffparty/"});return res.end()}
+    if (path === "/") {res.writeHead(302,{Location:"/ruffevents/"});return res.end()}
+    const redirect=eventPageRedirect(new Request(`${origin}${req.url}`,{method:req.method}))
+    if(redirect){res.writeHead(redirect.status,Object.fromEntries(redirect.headers));return res.end()}
     if (path.startsWith(API_PREFIX) && ["GET","POST"].includes(req.method)) {
       const options = req.method === "POST" ? {method:"POST",headers:{Origin:"https://ruffthe.dog","Content-Type":"application/json"},body:await bodyText(req)} : {}
       const query=new URL(req.url,origin).search;
       const response=await routedEventApi(new Request(`https://ruffthe.dog${path}${query}`,options),env)
       if(response.headers.get("Content-Type")?.startsWith("text/calendar")){
         res.setHeader("Content-Disposition","attachment; filename=ruff-party-local-test.ics")
-        return reply(res,response.status,(await response.text()).replaceAll("https://ruffthe.dog/ruffparty/",`${origin}/ruffparty/`),"text/calendar; charset=utf-8")
+        return reply(res,response.status,(await response.text()).replaceAll("https://ruffthe.dog/ruffevents/",`${origin}/ruffevents/`),"text/calendar; charset=utf-8")
       }
       return forward(res,response)
     }
@@ -101,9 +104,9 @@ async function handleRequest(req,res){
       const response=await partyWebhook(new Request("https://ruffthe.dog/telegram/party/local-path",{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":"local-header"},body:JSON.stringify(update)}),env)
       return forward(res,response)
     }
-    if(path.startsWith("/ruffparty/")&&(path==="/ruffparty/"||!files.has(path))){
-      const handler=path==="/ruffparty/"?routedDirectoryPage:routedEventPage
-      const response=await handler(new Request(`${origin}${path}`),env,async()=>new Response(await readFile(fileURLToPath(new URL("../static/ruffparty/index.html",import.meta.url)),"utf8")))
+    if(path.startsWith("/ruffevents/")&&(path==="/ruffevents/"||!files.has(path))){
+      const handler=path==="/ruffevents/"?routedDirectoryPage:routedEventPage
+      const response=await handler(new Request(`${origin}${path}`),env,async()=>new Response(await readFile(fileURLToPath(new URL("../static/ruffevents/index.html",import.meta.url)),"utf8")))
       if(!response.ok)return forward(res,response)
       const body=(await response.text()).replace("</body>",'<aside style="position:fixed;bottom:0;left:0;right:0;padding:8px;text-align:center;background:#ffcf44;color:#212121;z-index:2000;font:600 14px system-ui">LOCAL TEST ONLY — <a href="/_preview/" target="_blank" rel="noopener">Open simulated Telegram chat</a></aside></body>')
       return reply(res,200,body,"text/html; charset=utf-8")
@@ -114,12 +117,12 @@ async function handleRequest(req,res){
       let body=await readFile(fileURLToPath(new URL(filename,import.meta.url)))
       if (path === "/js/event-welcome.js") {
         // The copy-link button must copy the local test URL rather than the live invitation.
-        body=body.toString().replaceAll("https://ruffthe.dog/ruffparty/",`${origin}/ruffparty/`)
+        body=body.toString().replaceAll("https://ruffthe.dog/ruffevents/",`${origin}/ruffevents/`)
         body=body.replace('const groupDestination = url => url;', 'const groupDestination = url => "/_preview/";')
       }
       return reply(res,200,body,type)
     }
-    return reply(res,404,"This preview serves only Ruff Party and its local bot chat.")
+    return reply(res,404,"This preview serves only Ruff Events and its local bot chat.")
   } catch(error) {console.error("Preview request failed:",error.message);if (!res.headersSent) reply(res,400,"Preview request failed.");else res.end()}
 }
 
@@ -128,11 +131,13 @@ async function selfTest(){
   async function call(url,body){
     const req={url,method:body?"POST":"GET",headers:{host:`127.0.0.1:${port}`,origin},async *[Symbol.asyncIterator](){if(body)yield Buffer.from(JSON.stringify(body))}}
     return new Promise((resolve,reject)=>{
-      let status
-      handleRequest(req,{setHeader(){},writeHead(code){status=code},end(data){resolve({status,text:String(data||"")})}}).catch(reject)
+      let status,headers
+      handleRequest(req,{setHeader(){},writeHead(code,value){status=code;headers=value},end(data){resolve({status,headers,text:String(data||"")})}}).catch(reject)
     })
   }
-  assert.match((await call("/ruffparty/")).text,/LOCAL TEST ONLY/)
+  assert.match((await call("/ruffevents/")).text,/LOCAL TEST ONLY/)
+  const legacy=await call("/ruffparty/borkday?from=bookmark");assert.equal(legacy.status,308);assert.equal(legacy.headers.location,`${origin}/ruffevents/borkday?from=bookmark`)
+  assert.equal((await call("/ruffparty/")).status,308)
   assert.equal(JSON.parse((await call(EVENT_API)).text).room,"")
   const calendar=await call(`${EVENT_API}?calendar=1`)
   assert.match(calendar.text,/BEGIN:VCALENDAR/)
@@ -176,27 +181,27 @@ async function selfTest(){
   const groupStatus=await call(EVENT_API,{action:"attendance_group_status",receipts:[groupReceipt]})
   assert.equal(JSON.parse(groupStatus.text).attendanceRecords[0].groupJoinStatus,"approved")
   // Named alias preserves the original browser's receipt namespace.
-  assert.match((await call("/ruffparty/borkday")).text,new RegExp(EVENT_API))
-  assert.equal((await call("/ruffparty/gunge500")).status,404)
+  assert.match((await call("/ruffevents/borkday")).text,new RegExp(EVENT_API))
+  assert.equal((await call("/ruffevents/gunge500")).status,404)
   assert.equal((await call("/telegram/event-welcome/e2")).status,404)
   await call("/_preview/bot",{text:"/events"})
   let menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:select:2"})
   menu=messages.at(-1);assert.match(menu.text,/Gunge 500/)
   await call("/_preview/bot",{id:menu.id,callback:"ep:publish:2"})
   menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:publish_yes:2"})
-  assert.match((await call("/ruffparty/gunge500")).text,/data-event-api="\/telegram\/event-welcome\/e2"/)
+  assert.match((await call("/ruffevents/gunge500")).text,/data-event-api="\/telegram\/event-welcome\/e2"/)
   const g=await call("/telegram/event-welcome/e2",{action:"rsvp",name:"Gunge test",receipt:randomUUID(),rolePreferences:["Top"]})
   assert.equal(JSON.parse(g.text).confirmed,2)
   assert.equal(JSON.parse(g.text).rolePreferencesEnabled,false)
   assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
   assert.equal(JSON.parse((await call("/telegram/event-welcome/e2",{action:"attendance_status",receipt:receipts[0]})).text).attendance,"none")
-  const directory=await call("/ruffparty/");assert.match(directory.text,/href="\/ruffparty\/borkday"/);assert.ok(!directory.text.includes('href="/ruffparty/gunge500"'))
+  const directory=await call("/ruffevents/");assert.match(directory.text,/href="\/ruffevents\/borkday"/);assert.ok(!directory.text.includes('href="/ruffevents/gunge500"'))
   await call("/_preview/bot",{text:"/events"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:select:2"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"ep:listing_on:2"})
-  assert.match((await call("/ruffparty/")).text,/href="\/ruffparty\/gunge500"/)
+  assert.match((await call("/ruffevents/")).text,/href="\/ruffevents\/gunge500"/)
   menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:menu"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:controls"});menu=messages.at(-1);await call("/_preview/bot",{id:menu.id,callback:"e2:ew:party:ended"})
-  assert.ok(!(await call("/ruffparty/")).text.includes('href="/ruffparty/gunge500"'))
+  assert.ok(!(await call("/ruffevents/")).text.includes('href="/ruffevents/gunge500"'))
   assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).confirmed,2)
-  assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_link",receipts:[receipts[0]]})).text).eventLink,"/ruffparty/borkday")
+  assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_link",receipts:[receipts[0]]})).text).eventLink,"/ruffevents/borkday")
   await call("/_preview/bot",{text:"/event_message"});await call("/_preview/bot",{text:"First line\nSecond line\n\nNew paragraph"});menu=messages.at(-1)
   await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Review welcome text").callback_data});menu=messages.at(-1)
   await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Save").callback_data});assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).message,"First line\nSecond line\n\nNew paragraph")
@@ -205,5 +210,5 @@ async function selfTest(){
 
 if(process.argv.includes("--self-test")) await selfTest()
 else http.createServer(handleRequest).listen(port,"127.0.0.1",()=>{
-  console.log(`\nRuff Party local preview (temporary data only)\nDirectory: ${origin}/ruffparty/\nBirthday:  ${origin}/ruffparty/borkday\nBot chat:   ${origin}/_preview/\nCtrl+C to stop. Restarting clears test data.\n`)
+  console.log(`\nRuff Events local preview (temporary data only)\nDirectory: ${origin}/ruffevents/\nBirthday:  ${origin}/ruffevents/borkday\nBot chat:   ${origin}/_preview/\nCtrl+C to stop. Restarting clears test data.\n`)
 })

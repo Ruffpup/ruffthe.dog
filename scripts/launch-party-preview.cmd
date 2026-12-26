@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Ruff Party - Local Test
+title Ruff Events - Local Test
 cd /d "%~dp0.."
 node "%~dp0launch-party-preview.mjs"
 if errorlevel 1 (

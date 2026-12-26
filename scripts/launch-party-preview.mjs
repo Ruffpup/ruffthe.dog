@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
 
 const origin = `http://127.0.0.1:${Number(process.env.PARTY_PREVIEW_PORT || 8788)}`
-const guest = `${origin}/ruffparty/`, bot = `${origin}/_preview/`
+const guest = `${origin}/ruffevents/`, bot = `${origin}/_preview/`
 const preview = fileURLToPath(new URL("./preview-party.mjs",import.meta.url))
 
 async function isPreviewReady() {
@@ -28,10 +28,10 @@ async function openPages(){
 }
 
 if (await isPreviewReady()) {
-  console.log("Ruff Party preview is already running. Opening both pages.")
+  console.log("Ruff Events preview is already running. Opening both pages.")
   await openPages()
 } else {
-  console.log("Starting Ruff Party local preview. Keep this window open while testing.")
+  console.log("Starting Ruff Events local preview. Keep this window open while testing.")
   const child = spawn(process.execPath,["--watch",preview],{stdio:"inherit"})
   let exited = false, exitCode = null
   const finished = new Promise(resolve=>{

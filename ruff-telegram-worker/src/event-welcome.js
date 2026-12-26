@@ -4,8 +4,8 @@ import { partyCredentials } from "./auth.js"
 import { createTelegram } from "./telegram.js"
 import { DEFAULT_EVENT_TIMEZONE, validTimeZone, eventCalendar } from "./event-calendar.js"
 
-import { LEGACY_EVENT_ID as EVENT_ID, registryOperate, eventIdentity, eventUrl, scopeKeyboard } from "./event-registry.js"
-export const EVENT_URL = "https://ruffthe.dog/ruffparty/"
+import { LEGACY_EVENT_ID as EVENT_ID, BASE_URL, EVENT_PATH, registryOperate, eventIdentity, eventUrl, scopeKeyboard } from "./event-registry.js"
+export const EVENT_URL = BASE_URL
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
 const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,hostRolePreferences:[],rolePriorityEnabled:false,roleCapacity:null,volunteerEnabled:false,volunteerLimit:null,volunteerPositions:[],listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
@@ -630,7 +630,7 @@ async function notifyNewRsvp(env,result) {
   if (!credentials || !result.newGuest) return
   const guest = result.newGuest
   const message = [
-    result.attendance === "waitlisted" ? "🐾 Ruff Party — New waitlist RSVP" : "🐾 Ruff Party — New confirmed RSVP",
+    result.attendance === "waitlisted" ? "🐾 Ruff Events — New waitlist RSVP" : "🐾 Ruff Events — New confirmed RSVP",
     "",
     ...(result.title && result.title !== "Welcome" ? [`Event: ${result.title}`] : []),
     `Guest: ${guest.name}`,
@@ -656,7 +656,7 @@ async function notifyNewRsvp(env,result) {
       undefined,{link_preview_options:{is_disabled:true}})
   } catch {
     // An unavailable Telegram API must never undo a saved RSVP or expose secrets.
-    console.warn("Ruff Party RSVP notification failed")
+    console.warn("Ruff Events RSVP notification failed")
   }
 }
 
@@ -664,7 +664,7 @@ async function notifyCancellation(env,result) {
   const credentials = partyCredentials(env)
   if (!credentials || !result.canceledGuests?.length) return
   const count = result.canceledGuests.length
-  const heading = count === 1 ? "❌ Ruff Party - RSVP canceled" : `❌ Ruff Party - ${count} RSVPs canceled`
+  const heading = count === 1 ? "❌ Ruff Events - RSVP canceled" : `❌ Ruff Events - ${count} RSVPs canceled`
   const lines = [
     ...(result.title && result.title !== "Welcome" ? [`Event: ${result.title}`,""] : []),
     ...result.canceledGuests.map(g=>`${g.crewNumber && result.crewStatus?.before > 1 ? `Crew guest #${g.crewNumber}: ` : ""}${g.name}${g.telegram ? ` (${g.telegram})` : ""} - Cancelled (previously ${g.waiting ? "waitlisted" : "confirmed"})${g.groupApproved ? " — group access approved previously; review membership manually" : ""}`),
@@ -701,15 +701,15 @@ async function notifyCancellation(env,result) {
       scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"},{text:"🏠 Event menu",callback_data:"ew:menu"}]]}),
       undefined,{link_preview_options:{is_disabled:true}})
   } catch {
-    console.warn("Ruff Party cancellation notification failed")
+    console.warn("Ruff Events cancellation notification failed")
   }
 }
 
 async function notifyEditedRsvp(env,result){
   const credentials=partyCredentials(env),g=result.editedGuest
   if(!credentials||!g)return
-  const message=["✏️ Ruff Party - RSVP updated",`Event: ${result.title}`,`Guest: ${g.name}${g.name!==g.previous.name?` (previously ${g.previous.name})`:""}`,`Telegram: ${g.telegram||"Not provided"}${g.previous.telegram!==g.telegram?` (previously ${g.previous.telegram||"not provided"})`:""}`,...(result.rolePreferencesEnabled?[`Role preferences: ${g.rolePreferences.join(", ")||"Not provided"}`]:[]),...(result.volunteers.positions.length?[`Volunteer positions: ${g.volunteerNames.join(", ")||"None"}`,volunteerSummary(result.volunteers)]:[]),...(result.promotedGuests?.length?["Promoted from waitlist: "+result.promotedGuests.join(", ")]:[]),...(g.previousGroup?[`Previous Telegram group status: ${g.previousGroup}. Review old membership or pending request manually.`]:[]),"",`Confirmed attendees (including Ruff): ${result.confirmed}`,`Waitlisted: ${result.waitlisted}`,...(result.rolePreferencesEnabled?["",`Confirmed attendee preference totals (${result.confirmed}, including Ruff)`,result.roleSummary.confirmed,...(result.roleSummary.capacity?["",result.roleSummary.capacity]:[]),...(result.waitlisted?["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted]:[])]:[])].join("\n")
-  try{await createTelegram(credentials).sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"}]]}),undefined,{link_preview_options:{is_disabled:true}})}catch{console.warn("Ruff Party RSVP edit notification failed")}
+  const message=["✏️ Ruff Events - RSVP updated",`Event: ${result.title}`,`Guest: ${g.name}${g.name!==g.previous.name?` (previously ${g.previous.name})`:""}`,`Telegram: ${g.telegram||"Not provided"}${g.previous.telegram!==g.telegram?` (previously ${g.previous.telegram||"not provided"})`:""}`,...(result.rolePreferencesEnabled?[`Role preferences: ${g.rolePreferences.join(", ")||"Not provided"}`]:[]),...(result.volunteers.positions.length?[`Volunteer positions: ${g.volunteerNames.join(", ")||"None"}`,volunteerSummary(result.volunteers)]:[]),...(result.promotedGuests?.length?["Promoted from waitlist: "+result.promotedGuests.join(", ")]:[]),...(g.previousGroup?[`Previous Telegram group status: ${g.previousGroup}. Review old membership or pending request manually.`]:[]),"",`Confirmed attendees (including Ruff): ${result.confirmed}`,`Waitlisted: ${result.waitlisted}`,...(result.rolePreferencesEnabled?["",`Confirmed attendee preference totals (${result.confirmed}, including Ruff)`,result.roleSummary.confirmed,...(result.roleSummary.capacity?["",result.roleSummary.capacity]:[]),...(result.waitlisted?["",`Waitlist preference totals (${result.waitlisted})`,result.roleSummary.waitlisted]:[])]:[])].join("\n")
+  try{await createTelegram(credentials).sendMessage(credentials.TELEGRAM_ALLOWED_CHAT_ID,message,scopeKeyboard(env,{inline_keyboard:[[{text:"👥 Manage guests",callback_data:"ew:guests:0"}]]}),undefined,{link_preview_options:{is_disabled:true}})}catch{console.warn("Ruff Events RSVP edit notification failed")}
 }
 
 export async function publicEvent(request, env, ctx) {
@@ -739,7 +739,7 @@ export async function publicEvent(request, env, ctx) {
     if (["attendance_group_status","attendance_group_cancel","attendance_link"].includes(data.action) && !validatedReceipts(data.receipts)) return json({error:"Invalid RSVP group."},400)
     if (["attendance_status","attendance_cancel","attendance_group_opt_in","attendance_edit_details","attendance_edit"].includes(data.action) && !validReceipt(data.receipt)) return json({error:"Invalid RSVP receipt."},400)
     const result = await eventCall(env, data.action, { id: data.id, name: data.name, telegram: data.telegram, groupOptIn: data.groupOptIn, rolePreferences:data.rolePreferences, volunteerPositions:data.volunteerPositions, receipt:data.receipt, receipts:data.receipts, crewReceipts:data.crewReceipts, public:true })
-    if(data.action==="attendance_link")return json({eventLink:result.hasReceipt?`/ruffparty/${env.PARTY_EVENT?.slug||"borkday"}`:null})
+    if(data.action==="attendance_link")return json({eventLink:result.hasReceipt?`${EVENT_PATH}${env.PARTY_EVENT?.slug||"borkday"}`:null})
     if (partyCredentials(env) && ((data.action === "rsvp" && result.newGuest) || (data.action==="attendance_edit"&&result.editedGuest) || (["attendance_cancel","attendance_group_cancel"].includes(data.action) && result.canceledGuests?.length))) {
       const notification = data.action === "rsvp" ? notifyNewRsvp(env,result) : data.action==="attendance_edit"?notifyEditedRsvp(env,result):notifyCancellation(env,result)
       if (ctx?.waitUntil) ctx.waitUntil(notification)
@@ -1052,7 +1052,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   if(callback === "ew:group_picker") {
     const picker=await eventCall(env,"group_picker_start")
     if(picker.error){await send(chatId,picker.error);return true}
-    await send(chatId,"Select your private event group using the keyboard below. The Ruff Party bot must already be an administrator with permission to invite users.",{keyboard:[[{text:"🔗 Select event group",request_chat:{request_id:picker.requestId,chat_is_channel:false,chat_has_username:false,chat_is_created:true,bot_is_member:true,request_title:true}}]],resize_keyboard:true,one_time_keyboard:true})
+    await send(chatId,"Select your private event group using the keyboard below. The Ruff Events bot must already be an administrator with permission to invite users.",{keyboard:[[{text:"🔗 Select event group",request_chat:{request_id:picker.requestId,chat_is_channel:false,chat_has_username:false,chat_is_created:true,bot_is_member:true,request_title:true}}]],resize_keyboard:true,one_time_keyboard:true})
     return true
   }
   if(callback === "ew:group_enable") {
@@ -1212,7 +1212,7 @@ export async function handleEventCommand(message, env, send, chatId) {
   switch (command) {
     case "/event": {
       const s = await eventCall(env,"status")
-      await send(chatId, `🐾 Ruff Party\n${s.title}\n${EVENT_URL}\n\n📅 ${displayDate(s.eventDate)}\n🎛️ ${partyStatuses[s.partyStatus]} • RSVPs ${s.rsvpOpen?"open":"closed"}\n👥 ${s.confirmed} confirmed • ${s.waitlisted} waitlisted\n📊 ${s.visits} link visits`, eventMenu())
+      await send(chatId, `🐾 Ruff Events\n${s.title}\n${EVENT_URL}\n\n📅 ${displayDate(s.eventDate)}\n🎛️ ${partyStatuses[s.partyStatus]} • RSVPs ${s.rsvpOpen?"open":"closed"}\n👥 ${s.confirmed} confirmed • ${s.waitlisted} waitlisted\n📊 ${s.visits} link visits`, eventMenu())
       return true
     }
     case "/event_status": {

@@ -8,7 +8,7 @@ const activeEvent=r=>r.events.find(e=>e.id===r.active)||r.events[0]
 async function showEvents(env,send,chatId){
   const r=await registryCall(env),rows=[]
   for(const e of r.events){const s=await eventCall(eventEnv(env,e),"status");rows.push([button(`${e.id===r.active?"✓ ":""}${e.published?(s.partyStatus==="ended"?"🏁":s.listed?"🟢":"🔒"):"📝"} ${s.title==="Welcome"?e.title:s.title} · ${e.slug}`,`ep:select:${e.id}`)])}
-  await send(chatId,"🐾 Ruff Party — Your private events\nChoose an event to manage. 🟢 Listed · 🔒 Unlisted · 📝 Draft · 🏁 Ended",keys(...rows,[button("➕ Create event","ep:create"),button("📊 All event statistics","ep:summary")]))
+  await send(chatId,"🐾 Ruff Events — Your private events\nChoose an event to manage. 🟢 Listed · 🔒 Unlisted · 📝 Draft · 🏁 Ended",keys(...rows,[button("➕ Create event","ep:create"),button("📊 All event statistics","ep:summary")]))
 }
 async function showSelected(env,event,send,chatId){
   const scoped=eventEnv(env,event),s=await eventCall(scoped,"status")
@@ -23,10 +23,10 @@ async function createEvent(env,send,chatId,raw){
 }
 async function handleRegistryCallback(data,env,send,answer,chatId,callbackId){
   if(!data.startsWith("ep:"))return false
-  await answer(callbackId,"Ruff Party")
+  await answer(callbackId,"Ruff Events")
   if(data==="ep:list"){await registryCall(env,"registry_create_prompt",{value:false});await showEvents(env,send,chatId);return true}
   if(data==="ep:summary"){
-    const r=await registryCall(env),lines=["Ruff Party — Private event statistics"]
+    const r=await registryCall(env),lines=["Ruff Events — Private event statistics"]
     for(const e of r.events){const s=await eventCall(eventEnv(env,e),"summary");lines.push(`${e.slug} (${e.published?"Published":"Draft / unpublished"}) — ${s.confirmed} confirmed incl. Ruff, ${s.waitlisted} waiting, ${s.visits} visits`)}
     for(let i=0;i<lines.length;i+=20)await send(chatId,lines.slice(i,i+20).join("\n"),keys([button("🗂 All events","ep:list")]))
     return true
@@ -108,7 +108,7 @@ export async function partyWebhook(request, env) {
       const scoped=eventEnv(env,target)
       if(callback.data.startsWith("ew:")||match)await registryCall(env,"registry_select",{id:target.id})
       if (!await handleEventCallback(match?match[2]:callback.data,scoped,scopedSend(scoped,sendMessage),answerCallback,callback.message.chat.id,callback.id)) {
-        await answerCallback(callback.id,"Use /event for Ruff Party controls.")
+        await answerCallback(callback.id,"Use /event for Ruff Events controls.")
       }
     } else if (message && typeof message.text === "string" && message.text.trim()) {
       const value = message.text.trim().replace(/^(\/\w+)@\w+(?=\s|$)/,"$1")
@@ -122,7 +122,7 @@ export async function partyWebhook(request, env) {
       // Use the trimmed command for routing, but preserve the original reply text, including line breaks.
       const input=command.startsWith("/")?command:message.text
       if (!await handleEventCommand(input,selected,scopedSend(selected,sendMessage),message.chat.id)) {
-        await sendMessage(message.chat.id,"Use /event to open Ruff Party controls.")
+        await sendMessage(message.chat.id,"Use /event to open Ruff Events controls.")
       }
     }
     return new Response("ok")

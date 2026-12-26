@@ -1,5 +1,5 @@
 const api = document.body.dataset.eventApi;
-const eventUrl = document.body.dataset.eventUrl || new URL("/ruffparty/",location.origin).href;
+const eventUrl = document.body.dataset.eventUrl || new URL("/ruffevents/",location.origin).href;
 const $ = id => document.getElementById(id);
 const fmt = new Intl.NumberFormat();
 let visitId;
