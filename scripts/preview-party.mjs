@@ -197,6 +197,9 @@ async function selfTest(){
   assert.ok(!(await call("/ruffparty/")).text.includes('href="/ruffparty/gunge500"'))
   assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).confirmed,2)
   assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_link",receipts:[receipts[0]]})).text).eventLink,"/ruffparty/borkday")
+  await call("/_preview/bot",{text:"/event_message"});await call("/_preview/bot",{text:"First line\nSecond line\n\nNew paragraph"});menu=messages.at(-1)
+  await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Review welcome text").callback_data});menu=messages.at(-1)
+  await call("/_preview/bot",{id:menu.id,callback:menu.keyboard.flat().find(b=>b.text==="Save").callback_data});assert.equal(JSON.parse((await call("/telegram/event-welcome/e2")).text).message,"First line\nSecond line\n\nNew paragraph")
   console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records and dynamic event directory.")
 }
 

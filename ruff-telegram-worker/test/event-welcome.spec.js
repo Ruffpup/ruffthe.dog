@@ -19,6 +19,29 @@ const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
 describe("independent event welcome", () => {
+  it("preserves hard returns through the dedicated Telegram webhook, review, save and public event API",async()=>{
+    const {env}=harness();configureParty(env);const calls=[]
+    vi.stubGlobal("fetch",vi.fn(async(url,init)=>{calls.push(JSON.parse(init.body));return Response.json({ok:true,result:{message_id:1}})}))
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env),chat={id:42,type:"private"},from={id:42}
+    const click=data=>hook({callback_query:{id:"cb",data,from,message:{chat,message_id:1}}})
+    const message=text=>hook({message:{chat,from,text}})
+    try{
+      const e=(await registryCall(env)).events[1],scoped=eventEnv(env,e);await registryCall(env,"registry_publish",{id:e.id,value:true})
+      await click("ep:select:2");await click("e2:ew:field:message")
+      const first="First line\r\nSecond line\r\n\r\nNew paragraph\u2028Another line\u2029Final paragraph"
+      const expected="First line\nSecond line\n\nNew paragraph\nAnother line\n\nFinal paragraph"
+      expect((await message(first)).status).toBe(200)
+      await message("  Indented paragraph\nLast line")
+      const review=calls.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.text==="Review welcome text")
+      await click(review.callback_data)
+      expect(calls.some(c=>c.text?.includes(expected+"\n\n  Indented paragraph\nLast line"))).toBe(true)
+      const save=calls.at(-1).reply_markup.inline_keyboard.flat().find(b=>b.text==="Save");await click(save.callback_data)
+      const result=await (await worker.fetch(new Request(`https://ruffthe.dog${eventApi(e)}`),env)).json()
+      expect(result.message).toBe(expected+"\n\n  Indented paragraph\nLast line")
+      expect((await eventCall(env,"status")).message).toBe("")
+      await message("/event_message One\r\n\r\nTwo");expect((await eventCall(scoped,"status")).message).toBe("One\n\nTwo")
+    }finally{vi.unstubAllGlobals()}
+  })
   it("supports visible TBD choices for date, both times, end time alone, and room without changing RSVPs",async()=>{
     const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{}),receipt=crypto.randomUUID()
     await eventCall(env,"rsvp",{name:"Existing guest",receipt})

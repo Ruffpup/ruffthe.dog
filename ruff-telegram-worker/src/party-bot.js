@@ -119,7 +119,9 @@ export async function partyWebhook(request, env) {
       if(command.startsWith("/event_slug ")){const result=await registryCall(env,"registry_slug",{id:active.id,slug:command.slice(12)});if(result.error)await sendMessage(chatId,result.error);else await showSelected(env,result,sendMessage,chatId);return new Response("ok")}
       if(command==="/event_publish"||command==="/event_unpublish"){await sendMessage(chatId,`Manage publication for ${active.slug}:`,keys([button(active.published?"Unpublish":"Publish",`ep:${active.published?"unpublish":"publish"}:${active.id}`)]));return new Response("ok")}
       if(command.startsWith("/"))await registryCall(env,"registry_create_prompt",{value:false})
-      if (!await handleEventCommand(command,selected,scopedSend(selected,sendMessage),message.chat.id)) {
+      // Use the trimmed command for routing, but preserve the original reply text, including line breaks.
+      const input=command.startsWith("/")?command:message.text
+      if (!await handleEventCommand(input,selected,scopedSend(selected,sendMessage),message.chat.id)) {
         await sendMessage(message.chat.id,"Use /event to open Ruff Party controls.")
       }
     }

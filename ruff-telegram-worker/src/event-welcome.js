@@ -8,6 +8,12 @@ export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
 const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
+// Normalize Windows, classic Mac and Unicode paragraph breaks without collapsing whitespace.
+const multilineText = (value,max) => {
+  if(typeof value!=="string"||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value))return null
+  const normalized=value.replace(/\r\n?|\u2028/g,"\n").replace(/\u2029/g,"\n\n")
+  return normalized.length<=max?normalized:null
+}
 const isTbd = value => typeof value === "string" && /^(?:tbd|to be determined|-)$/i.test(value.trim())
 const roomText = value => isTbd(value) ? "" : text(value,100)
 const guestKey = name => name.normalize("NFKC").toLowerCase().replace(/\s+/g, " ")
@@ -327,10 +333,10 @@ export class EventWelcomeState {
             if(!validTimeZone(value))return {...draft,error:"Enter an IANA time zone such as America/New_York or Europe/London."}
             draft.value=value;draft.phase="review"
           } else if (longField(draft.kind)) {
-            const part = text(raw, WELCOME_LIMIT)
-            if (part === "-") { draft.parts = []; draft.value = ""; draft.phase = "review" }
+            const part = multilineText(raw, WELCOME_LIMIT)
+            if (part?.trim() === "-") { draft.parts = []; draft.value = ""; draft.phase = "review" }
             else {
-              if (!part || [...draft.parts,part].join("\n\n").length > WELCOME_LIMIT) return { ...draft,error:`Welcome text cannot exceed ${WELCOME_LIMIT.toLocaleString("en-US")} characters.` }
+              if (!part?.trim() || [...draft.parts,part].join("\n\n").length > WELCOME_LIMIT) return { ...draft,error:`Welcome text cannot exceed ${WELCOME_LIMIT.toLocaleString("en-US")} characters.` }
               draft.parts.push(part)
             }
           } else if (draft.kind === "capacity") {
@@ -488,7 +494,7 @@ export class EventWelcomeState {
         Object.assign(s, { location, address, room, pin: validPin(data.pin) ? data.pin : null })
         kv.put("locationDraft", null); kv.put("fieldDraft", null)
       } else if (op === "room" || op === "message") {
-        const value = op === "room" ? roomText(data.value) : text(data.value, WELCOME_LIMIT)
+        const value = op === "room" ? roomText(data.value) : multilineText(data.value, WELCOME_LIMIT)
         if (value === null) return { error: "Invalid text or too long." }
         if (op === "room" && s.room!==value) s.roomReleased=false
         s[op] = value
@@ -789,7 +795,7 @@ async function sendFieldDraft(send, chatId, draft) {
   } else if (longField(draft.kind)) {
     const label = draft.kind === "message" ? "Welcome text" : "Party expectations"
     const length = draft.parts.join("\n\n").length
-    prompt = `${label}: ${length.toLocaleString("en-US")} / ${WELCOME_LIMIT.toLocaleString("en-US")} characters.\n\nSend one or more messages. Paragraphs and emoji are preserved; separate messages are joined with a blank line. Tap Review when you're done.`
+    prompt = `${label}: ${length.toLocaleString("en-US")} / ${WELCOME_LIMIT.toLocaleString("en-US")} characters.\n\nSend one or more messages. Use line breaks in one message, or send each paragraph separately. Separate messages are joined with a blank line. Tap Review when you're done.`
     if (draft.parts.length) rows.push([{text:`Review ${label.toLowerCase()}`,callback_data:`ew:review_message:${draft.token}`},{text:"Undo last part",callback_data:`ew:undo_message:${draft.token}`}])
     rows.push([{text:`Clear ${label.toLowerCase()}`,callback_data:`ew:clear_message:${draft.token}`}])
   } else {

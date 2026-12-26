@@ -133,6 +133,14 @@ async function request(data) {
   return result;
 }
 function showText(id, value) { const el = $(id); el.textContent = value || ""; el.hidden = !value; }
+// Use real break elements as well as pre-wrap styling, so pasted paragraphs remain distinct.
+function showMultiline(id,value) {
+  const el=$(id),normalized=typeof value==="string"?value.replace(/\r\n?|\u2028/g,"\n").replace(/\u2029/g,"\n\n"):"";
+  el.replaceChildren();
+  const lines=normalized.split("\n");
+  lines.forEach((line,i)=>{if(i)el.append(document.createElement("br"));el.append(document.createTextNode(line));});
+  el.hidden=!normalized.trim();
+}
 const validMinute = minute => Number.isInteger(minute) && minute >= 0 && minute < 1440;
 const formatTime = minute => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2,"0")} ${minute < 720 ? "AM" : "PM"}`;
 function renderSchedule(schedule, eventDate,timezone,ended) {
@@ -204,13 +212,13 @@ function render(s) {
   showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
   $("bookmark-reminder").hidden = s.partyStatus === "ended";
   $("guest-count").textContent = fmt.format(s.confirmed);
-  showText("welcome-message", s.message);
+  showMultiline("welcome-message", s.message);
   renderSchedule(s.schedule,s.eventDate,s.timezone,s.partyStatus==="ended");
   showText("location-name", s.location);
   showText("location-address", s.address);
   showText("location-room", s.room ? `Room: ${s.room}` : !s.roomReleased && s.partyStatus !== "ended" ? "Room: TBD" : "");
   $("room-pending").hidden = Boolean(s.room || s.partyStatus === "ended");
-  showText("expectations-text",s.expectations);
+  showMultiline("expectations-text",s.expectations);
   $("expectations").hidden = !s.expectations;
   const contact = typeof s.contact === "string" && /^@[a-z0-9_]{1,32}$/i.test(s.contact);
   $("contact-section").hidden = !contact;
