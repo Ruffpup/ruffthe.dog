@@ -1523,3 +1523,40 @@ it("includes promotion contact buttons after the host reopens a full event and r
   expect(send.mock.calls.some(c=>c[2]?.inline_keyboard?.flat().some(b=>b.url==="https://t.me/secondwaiting"))).toBe(true)
   expect((await eventCall(env,"status"))).toMatchObject({confirmed:2,waitlisted:0})
 })
+
+
+it("releases the optional host SMS number only with room access, and hides it when locked or ended",async()=>{
+  const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{}),click=data=>handleEventCallback(data,env,send,answer,42,"cb")
+  const pick=label=>send.mock.calls.at(-1)[2].inline_keyboard.flat().find(b=>b.text===label).callback_data
+  const post=async body=>await(await worker.fetch(request(body),env)).json()
+  const confirmed=crypto.randomUUID(),waiting=crypto.randomUUID(),unknown=crypto.randomUUID(),phone="+12025550147"
+  await eventCall(env,"location",{location:"Hotel",address:"Address",room:"123"})
+  const cap=await eventCall(env,"field_start",{kind:"capacity"});await eventCall(env,"field_enter",{token:cap.token,value:"2"});await eventCall(env,"field_save",{token:cap.token})
+  expect((await post({action:"rsvp",name:"Confirmed",receipt:confirmed})).attendance).toBe("confirmed")
+  expect((await post({action:"rsvp",name:"Waiting",receipt:waiting})).attendance).toBe("waitlisted")
+  await click("ew:room:show")
+  await click("ew:field:phone");await handleEventCommand("not a number",env,send,42);expect(send.mock.calls.at(-1)[1]).toContain("Enter a 10-digit US number")
+  await handleEventCommand("(202) 555-0147",env,send,42);expect(send.mock.calls.at(-1)[1]).toContain(phone);await click(pick("Save"))
+  expect((await eventCall(env,"status"))).toMatchObject({hostPhone:phone,roomReleased:false,confirmed:2,waitlisted:1})
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({hostPhone:"",room:""})
+  await click("ew:room:show")
+  expect(send.mock.calls.at(-1)[1]).toContain(phone)
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({hostPhone:phone,room:"123"})
+  expect(await post({action:"attendance_group_status",receipts:[confirmed,waiting]})).toMatchObject({hostPhone:phone,room:"123"})
+  for(const body of [undefined,{action:"visit",id:crypto.randomUUID()},{action:"attendance_status",receipt:waiting},{action:"attendance_status",receipt:unknown},{action:"attendance_group_status",receipts:[waiting,unknown]},{action:"attendance_edit_details",receipt:waiting}]){
+    const result=await post(body);expect(result.hostPhone).toBe("");expect(JSON.stringify(result)).not.toContain(phone)
+  }
+  expect((await worker.fetch(request({action:"phone",value:"-"}),env)).status).toBe(400)
+  const calendar=await(await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).text();expect(calendar).not.toContain(phone)
+  expect((await eventCall(eventEnv(env,(await registryCall(env)).events[1]),"status")).hostPhone).toBe("")
+  await click("ew:room:hide");expect((await post({action:"attendance_status",receipt:confirmed})).hostPhone).toBe("")
+  await click("ew:room:show");await click("ew:party:ended");expect((await post({action:"attendance_status",receipt:confirmed})).hostPhone).toBe("")
+  await click("ew:party:open");await click("ew:room:show")
+  await handleEventCommand("/event_phone +44 7700 900123",env,send,42);await click(pick("Save"));expect((await eventCall(env,"status"))).toMatchObject({hostPhone:"+447700900123",roomReleased:false})
+  await click("ew:room:show");await handleEventCommand("/event_phone -",env,send,42);await click(pick("Save"))
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({hostPhone:"",room:"123"})
+  await handleEventCommand("/event_phone 2025550147",env,send,42);await click(pick("Save"));await click("ew:room:show")
+  await post({action:"attendance_cancel",receipt:confirmed});expect((await post({action:"attendance_status",receipt:confirmed})).hostPhone).toBe("")
+  const archive=await eventCall(env,"admin_prompt",{kind:"archive"});await eventCall(env,"admin_confirm",{token:archive.token})
+  expect((await eventCall(env,"owner")).hostPhone).toBe("");expect(JSON.stringify(await eventCall(env,"archives"))).not.toContain(phone)
+})

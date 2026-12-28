@@ -137,7 +137,9 @@ async function selfTest(){
   }
   assert.match((await call("/ruffevents/")).text,/LOCAL TEST ONLY/)
   assert.match((await call("/ruffevents/borkday")).text,/id="waitlist-help"/)
-  assert.match((await call("/js/event-welcome.js?v=20")).text,/Bookmark this page and check back regularly/)
+  assert.match((await call("/js/event-welcome.js?v=21")).text,/Bookmark this page and check back regularly/)
+  assert.match((await call("/ruffevents/borkday")).text,/id="arrival-contact" hidden/)
+  assert.match((await call("/js/event-welcome.js?v=21")).text,/sms:/)
   const legacy=await call("/ruffparty/borkday?from=bookmark");assert.equal(legacy.status,308);assert.equal(legacy.headers.location,`${origin}/ruffevents/borkday?from=bookmark`)
   assert.equal((await call("/ruffparty/")).status,308)
   assert.equal(JSON.parse((await call(EVENT_API)).text).room,"")
@@ -154,6 +156,12 @@ async function selfTest(){
     const response=await call(EVENT_API,{action:"rsvp",name:`Test ${i+1}`,receipt:receipts[i],rolePreferences:["Vers"]})
     assert.equal(JSON.parse(response.text).attendance,"confirmed")
   }
+  await call("/_preview/bot",{text:"/event_phone 2025550147"})
+  let phoneMenu=messages.at(-1);await call("/_preview/bot",{id:phoneMenu.id,callback:phoneMenu.keyboard.flat().find(b=>b.text==="Save").callback_data})
+  assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_status",receipt:receipts[0]})).text).hostPhone,"")
+  phoneMenu=messages.at(-1);await call("/_preview/bot",{id:phoneMenu.id,callback:"ew:room:show"})
+  assert.equal(JSON.parse((await call(EVENT_API)).text).hostPhone,"")
+  assert.equal(JSON.parse((await call(EVENT_API,{action:"attendance_status",receipt:receipts[0]})).text).hostPhone,"+12025550147")
   const details=await call(EVENT_API,{action:"attendance_edit_details",receipt:receipts[0]})
   assert.equal(JSON.parse(details.text).room,"TEST")
   const edited=await call(EVENT_API,{action:"attendance_edit",receipt:receipts[0],name:"Updated test",rolePreferences:["Side"]})

@@ -328,3 +328,8 @@ In the Telegram Guests menu, use **Clear waitlist** (or `/event_clear_waitlist`)
 ### Waitlist promotion notifications
 
 Manual promotions and automatic promotions caused by cancellations, RSVP edits, capacity changes, preference changes, or reopening the event identify promoted guests in owner-only Telegram reports. A **Message @username** link opens their Telegram conversation so the host can notify them; it does not send a message automatically. Guests without a provided username have no contact button. The event page clearly identifies unconfirmed waitlisted RSVPs, reminds guests to bookmark and check back in the same browser, and displays confirmation when their status changes. Promotion contact details are never returned to public visitors.
+
+
+### Private SMS arrival contact
+
+Set the optional event-specific host phone in Telegram under Location & timing → Host SMS number, from Room visibility, or with `/event_phone`. Enter a 10-digit US number (normalized to +1) or an international number including +country code; enter `-` to remove it. The room and configured SMS number share the same release control and are only returned to a browser with a confirmed RSVP receipt. The guest page displays a clickable SMS link near the room number. Changing to a new number locks both until the host explicitly releases them again; removing the number does not lock an already released room. Hiding the room or ending the event hides the SMS number. The number is never included in calendar downloads, public directory listings, or archived statistics. Previously viewed details cannot be revoked from screenshots or copies.
