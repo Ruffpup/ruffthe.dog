@@ -1560,3 +1560,36 @@ it("releases the optional host SMS number only with room access, and hides it wh
   const archive=await eventCall(env,"admin_prompt",{kind:"archive"});await eventCall(env,"admin_confirm",{token:archive.token})
   expect((await eventCall(env,"owner")).hostPhone).toBe("");expect(JSON.stringify(await eventCall(env,"archives"))).not.toContain(phone)
 })
+
+
+it("gates multiline arrival instructions with room release, allows live updates, and clears them without changing RSVP data",async()=>{
+  const {env}=harness(),send=vi.fn(async()=>{}),answer=vi.fn(async()=>{}),click=data=>handleEventCallback(data,env,send,answer,42,"cb")
+  const pick=label=>send.mock.calls.at(-1)[2].inline_keyboard.flat().find(b=>b.text===label).callback_data
+  const post=async body=>await(await worker.fetch(request(body),env)).json()
+  const confirmed=crypto.randomUUID(),waiting=crypto.randomUUID(),note="Room is on the 8th floor.\n\nNo key card needed for elevators. 🐾"
+  await eventCall(env,"room",{value:"812"});const cap=await eventCall(env,"field_start",{kind:"capacity"});await eventCall(env,"field_enter",{token:cap.token,value:"2"});await eventCall(env,"field_save",{token:cap.token})
+  expect((await post({action:"rsvp",name:"Confirmed",receipt:confirmed})).attendance).toBe("confirmed")
+  expect((await post({action:"rsvp",name:"Waiting",receipt:waiting})).attendance).toBe("waitlisted")
+  await click("ew:room_menu");await click(pick("📝 Arrival instructions"))
+  await handleEventCommand("x".repeat(2001),env,send,42);expect(send.mock.calls.at(-1)[1]).toContain("2000 characters")
+  await handleEventCommand(note.replaceAll("\n","\r\n"),env,send,42);expect(send.mock.calls.at(-1)[1]).toContain(note);await click(pick("Save"))
+  expect((await eventCall(env,"status"))).toMatchObject({arrival:note,roomReleased:false})
+  expect((await post({action:"attendance_status",receipt:confirmed})).arrival).toBe("")
+  await click("ew:room:show")
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({arrival:note,room:"812"})
+  expect(await post({action:"attendance_group_status",receipts:[confirmed,waiting]})).toMatchObject({arrival:note,room:"812"})
+  for(const body of [undefined,{action:"visit",id:crypto.randomUUID()},{action:"attendance_status",receipt:waiting},{action:"attendance_status",receipt:crypto.randomUUID()},{action:"attendance_edit_details",receipt:waiting}]){
+    const result=await post(body);expect(result.arrival).toBe("");expect(JSON.stringify(result)).not.toContain("8th floor")
+  }
+  expect((await worker.fetch(request({action:"arrival",value:"private"}),env)).status).toBe(400)
+  expect((await eventCall(eventEnv(env,(await registryCall(env)).events[1]),"status")).arrival).toBe("")
+  await handleEventCommand("/event_arrival Use the side entrance instead.",env,send,42);await click(pick("Save"))
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({arrival:"Use the side entrance instead.",room:"812"})
+  await click("ew:room:hide");expect((await post({action:"attendance_status",receipt:confirmed})).arrival).toBe("")
+  await click("ew:room:show");await handleEventCommand("/event_arrival -",env,send,42);await click(pick("Save"))
+  expect(await post({action:"attendance_status",receipt:confirmed})).toMatchObject({arrival:"",room:"812"})
+  await handleEventCommand("/event_arrival Private instructions",env,send,42);await click(pick("Save"));await click("ew:party:ended")
+  expect((await post({action:"attendance_status",receipt:confirmed})).arrival).toBe("")
+  const calendar=await(await worker.fetch(new Request(`https://ruffthe.dog${EVENT_API}?calendar=1`),env)).text();expect(calendar).not.toContain("Private instructions")
+  const prompt=await eventCall(env,"admin_prompt",{kind:"clear_location"});await eventCall(env,"admin_confirm",{token:prompt.token});expect((await eventCall(env,"status"))).toMatchObject({arrival:"",confirmed:2,waitlisted:1})
+})

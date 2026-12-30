@@ -162,6 +162,11 @@ async function request(data) {
   }
   return result;
 }
+function renderArrivalInstructions(note){
+  const container=$("arrival-instructions"),content=$("arrival-instructions-text");if(!container||!content)return;
+  showMultiline("arrival-instructions-text",note);
+  container.hidden=content.hidden;
+}
 function renderArrivalContact(phone){
   const container=$("arrival-contact"),link=$("host-sms");if(!container||!link)return;
   const valid=typeof phone==="string"&&/^\+[1-9]\d{7,14}$/.test(phone);
@@ -254,6 +259,7 @@ function render(s) {
   showText("location-name", s.location);
   showText("location-address", s.address);
   showText("location-room", s.room ? `Room: ${s.room}` : !s.roomReleased && s.partyStatus !== "ended" ? "Room: TBD" : "");
+  renderArrivalInstructions(s.room&&s.roomReleased&&s.partyStatus!=="ended"?s.arrival:"");
   renderArrivalContact(s.room&&s.roomReleased&&s.partyStatus!=="ended"?s.hostPhone:"");
   $("room-pending").hidden = Boolean(s.room || s.partyStatus === "ended");
   showMultiline("expectations-text",s.expectations);
@@ -292,7 +298,7 @@ async function refresh() {
       records = [];
       render(await request());
     }
-  } catch { showText("location-room", ""); renderArrivalContact(""); $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
+  } catch { showText("location-room", ""); renderArrivalContact(""); renderArrivalInstructions(""); $("load-status").textContent = "Event details unavailable. Retrying shortly."; $("load-status").hidden = false; }
   finally {refreshing=false;renderAttendance();}
 }
 const telegramInput = $("guest-telegram");

@@ -15,7 +15,7 @@
   </script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script defer src="/js/event-welcome.js?v=21"></script>
+  <script defer src="/js/event-welcome.js?v=22"></script>
   <style>
     /* Match the main site's Qubt chrome, layout and Tailwind font tokens. */
     :root {
@@ -118,6 +118,8 @@
     #expectations-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin: 0; }
     #host-contact, #host-sms { color: var(--accent); }
     #arrival-contact { margin: 12px 0; line-height: 1.5; }
+    #arrival-instructions { margin: 12px 0; overflow-wrap: anywhere; line-height: 1.5; }
+    #arrival-instructions p { margin: 6px 0 0; }
     .registration-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
     .registration { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 9px; }
     .registration > div { min-width: 0; overflow-wrap: anywhere; }
@@ -217,6 +219,7 @@
       <strong id="location-name" hidden></strong>
       <p id="location-address" class="address" hidden></p>
       <p id="location-room" class="room" hidden></p>
+      <div id="arrival-instructions" hidden><strong>Arrival instructions</strong><p id="arrival-instructions-text"></p></div>
       <p id="arrival-contact" hidden>Having trouble getting in? <a id="host-sms">Text Ruff</a> for assistance.</p>
       <p id="room-pending" class="muted" hidden>Room number and any arrival contact information will be available to confirmed guests in their RSVP browser once the host releases them.</p>
       <p id="location-unset" class="muted">Location to be announced.</p>

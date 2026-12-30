@@ -333,3 +333,8 @@ Manual promotions and automatic promotions caused by cancellations, RSVP edits, 
 ### Private SMS arrival contact
 
 Set the optional event-specific host phone in Telegram under Location & timing → Host SMS number, from Room visibility, or with `/event_phone`. Enter a 10-digit US number (normalized to +1) or an international number including +country code; enter `-` to remove it. The room and configured SMS number share the same release control and are only returned to a browser with a confirmed RSVP receipt. The guest page displays a clickable SMS link near the room number. Changing to a new number locks both until the host explicitly releases them again; removing the number does not lock an already released room. Hiding the room or ending the event hides the SMS number. The number is never included in calendar downloads, public directory listings, or archived statistics. Previously viewed details cannot be revoked from screenshots or copies.
+
+
+### Private arrival instructions
+
+From Telegram Room visibility or Location & timing, choose **Arrival instructions** (or `/event_arrival`). Enter up to 2,000 characters with line breaks and emoji, review and save. The instructions share room release and are returned only to browsers with a confirmed RSVP. Save before releasing or update after release for immediate changes; enter `-` to clear the instructions without hiding the room. Hiding the room, ending the event, or clearing location hides the instructions; clearing location removes them. No instructions are included in public directory or calendar data.

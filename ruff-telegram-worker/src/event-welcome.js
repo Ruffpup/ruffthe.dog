@@ -7,7 +7,7 @@ import { DEFAULT_EVENT_TIMEZONE, validTimeZone, eventCalendar } from "./event-ca
 import { LEGACY_EVENT_ID as EVENT_ID, BASE_URL, EVENT_PATH, registryOperate, eventIdentity, eventUrl, scopeKeyboard } from "./event-registry.js"
 export const EVENT_URL = BASE_URL
 export const EVENT_API = `/telegram/event-welcome/${EVENT_ID}`
-const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,hostRolePreferences:[],rolePriorityEnabled:false,roleCapacity:null,volunteerEnabled:false,volunteerLimit:null,volunteerPositions:[],listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, hostPhone:"", contact: "", expectations: "", groupChat:null })
+const empty = () => ({ visits: 0, guests: [], nextGuest: 1, title: "", location: "", address: "", room: "", message: "", pin: null, schedule: null, eventDate: null, timezone:DEFAULT_EVENT_TIMEZONE,calendarUid:null,metrics:null,rolePreferencesEnabled:true,hostRolePreferences:[],rolePriorityEnabled:false,roleCapacity:null,volunteerEnabled:false,volunteerLimit:null,volunteerPositions:[],listed:false,partyStatus: "preparing", rsvpOpen: true, capacity: null, roomReleased: false, hostPhone:"", arrival:"", contact: "", expectations: "", groupChat:null })
 const validPin = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180
 const text = (value, max) => typeof value === "string" && value.trim().length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value) ? value.trim() : null
 // Normalize Windows, classic Mac and Unicode paragraph breaks without collapsing whitespace.
@@ -138,22 +138,23 @@ function addGuest(s, name, telegram = "", groupOptIn = false, receipt = null, pu
   s.metrics[publicRequest?"webCreated":"ownerCreated"]++
   return {attendance: waiting ? "waitlisted" : "confirmed", created:true,...(waiting?{waitReason:atCapacity(s)||s.partyStatus==="full"?"Event capacity":"Role capacity allocation"}:{})}
 }
-const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, hostPhone:s.hostPhone||"", rolePreferencesEnabled:s.rolePreferencesEnabled, volunteers:volunteerOptions(s), listed:s.listed, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, timezone:s.timezone, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
+const publicState = s => ({ title:s.title || "Welcome", visits:s.visits, confirmed:confirmedCount(s), checkedIn:confirmedGuests(s).filter(g=>g.checkedIn).length, waitlisted:waitlistedGuests(s).length, location:s.location, address:s.address, room:s.room, roomReleased:s.roomReleased, hostPhone:s.hostPhone||"", arrival:s.arrival||"", rolePreferencesEnabled:s.rolePreferencesEnabled, volunteers:volunteerOptions(s), listed:s.listed, message:s.message, pin:s.pin, schedule:s.schedule ?? null, eventDate:s.eventDate ?? null, timezone:s.timezone, partyStatus:s.partyStatus, rsvpOpen:s.rsvpOpen && s.partyStatus !== "ended", capacity:s.capacity, atCapacity:atCapacity(s), contact:s.contact, expectations:s.expectations })
 const summaryState = s => ({...publicState(s),roleCapacitySummary:capacityText(s),metrics:s.metrics,guestCount:attendingGuests(s).length,groupApproved:confirmedGuests(s).filter(g=>g.groupRequest?.status==="approved").length,roleSummary:roleSummary(s)})
 // Public web responses expose event information and aggregate attendance only.
 // Keep the visit total and any future owner-only metrics behind Telegram authorization.
 function visitorState(s) {
   if (s.error) return { error: s.error }
-  const { title, confirmed, location, address, room, roomReleased, roomAccess, hostPhone, rolePreferencesEnabled, volunteers, message, pin, schedule, eventDate, timezone, partyStatus, rsvpOpen, atCapacity, contact, expectations, attendance, attendanceRecords, editDetails } = s
-  return { title, confirmed, location, address, room:roomAccess && roomReleased && partyStatus!=="ended" ? room : "", hostPhone:roomAccess && roomReleased && room && partyStatus!=="ended" && /^\+[1-9]\d{7,14}$/.test(hostPhone||"") ? hostPhone : "", roomReleased:Boolean(roomReleased && room && partyStatus!=="ended"), rolePreferencesEnabled, volunteers:volunteers.enabled?volunteers:{enabled:false,positions:[]}, message, pin, schedule, eventDate, timezone, partyStatus, rsvpOpen, atCapacity:atCapacity || partyStatus === "full", contact, expectations, ...(attendance ? {attendance} : {}), ...(attendanceRecords ? {attendanceRecords} : {}),...(editDetails ? {editDetails} : {}) }
+  const { title, confirmed, location, address, room, roomReleased, roomAccess, hostPhone, arrival, rolePreferencesEnabled, volunteers, message, pin, schedule, eventDate, timezone, partyStatus, rsvpOpen, atCapacity, contact, expectations, attendance, attendanceRecords, editDetails } = s
+  return { title, confirmed, location, address, room:roomAccess && roomReleased && partyStatus!=="ended" ? room : "", hostPhone:roomAccess && roomReleased && room && partyStatus!=="ended" && /^\+[1-9]\d{7,14}$/.test(hostPhone||"") ? hostPhone : "", arrival:roomAccess && roomReleased && room && partyStatus!=="ended" && typeof arrival==="string" ? arrival : "", roomReleased:Boolean(roomReleased && room && partyStatus!=="ended"), rolePreferencesEnabled, volunteers:volunteers.enabled?volunteers:{enabled:false,positions:[]}, message, pin, schedule, eventDate, timezone, partyStatus, rsvpOpen, atCapacity:atCapacity || partyStatus === "full", contact, expectations, ...(attendance ? {attendance} : {}), ...(attendanceRecords ? {attendanceRecords} : {}),...(editDetails ? {editDetails} : {}) }
 }
 const DRAFT_TTL = 15 * 60 * 1000
 const ADMIN_TTL = 5 * 60 * 1000
 const GUEST_PAGE_SIZE = 8
 const fields = ["location", "address", "room", "review"]
 const maxFieldLength = { location: 200, address: 350, room: 100 }
-const fieldKinds = ["title", "room", "message", "pin", "add", "times", "date", "timezone", "capacity", "contact", "phone", "expectations", "volunteer_limit", "volunteer_positions", "role_capacity", "clear_waitlist"]
+const fieldKinds = ["title", "room", "message", "pin", "add", "times", "date", "timezone", "capacity", "contact", "phone", "arrival", "expectations", "volunteer_limit", "volunteer_positions", "role_capacity", "clear_waitlist"]
 const longField = kind => kind === "message" || kind === "expectations"
+const ARRIVAL_LIMIT = 2000
 const WELCOME_LIMIT = 16000
 const validMonth = value => typeof value === "string" && /^(?:19\d\d|20\d\d|21\d\d)-(?:0[1-9]|1[0-2])$/.test(value)
 function validEventDate(value) {
@@ -384,6 +385,7 @@ export class EventWelcomeState {
           if (data.kind === "title") draft.current = s.title || "Welcome"
           if (data.kind === "timezone") draft.current = s.timezone
           if(data.kind==="phone")draft.current=s.hostPhone||""
+          if(data.kind==="arrival")draft.current=s.arrival||""
           if(data.kind==="clear_waitlist"){
             draft.waitlisted=waitlistedGuests(s).length
             if(s.rolePreferencesEnabled)draft.phase="order"
@@ -489,6 +491,10 @@ export class EventWelcomeState {
             const value = text(raw,100)
             if (!value || /[\r\n\t]/.test(value)) return {...draft,error:"Enter a one-line event title of at most 100 characters, or - to restore Welcome."}
             draft.value = value === "-" ? "" : value; draft.phase = "review"
+          } else if(draft.kind==="arrival"){
+            const note=multilineText(raw,ARRIVAL_LIMIT)
+            if(!note?.trim())return {...draft,error:`Enter arrival instructions (up to ${ARRIVAL_LIMIT} characters), or - to clear them.`}
+            draft.value=note.trim()==="-"?"":note;draft.phase="review"
           } else if(draft.kind==="phone"){
             const phone=normalizeHostPhone(raw)
             if(phone===null)return {...draft,error:"Enter a 10-digit US number or a number with +country code, or - to remove it."}
@@ -553,7 +559,7 @@ export class EventWelcomeState {
         if (!["remove", "clear_guests", "clear_visits", "clear_location", "clear_times", "archive"].includes(data.kind)) return { error: "Unknown event action." }
         const guest = data.kind === "remove" ? attendingGuests(s).find(g => g.id === data.id) : null
         if (data.kind === "remove" && !guest) return { error: "Guest not found." }
-        const action = { kind: data.kind, id: guest?.id, token: crypto.randomUUID(), expires: Date.now() + ADMIN_TTL, guestCount: attendingGuests(s).length, nextGuest: s.nextGuest, visits: s.visits, locationSnapshot: JSON.stringify([s.location,s.address,s.room,s.pin]), scheduleSnapshot: JSON.stringify(s.schedule ?? null) }
+        const action = { kind: data.kind, id: guest?.id, token: crypto.randomUUID(), expires: Date.now() + ADMIN_TTL, guestCount: attendingGuests(s).length, nextGuest: s.nextGuest, visits: s.visits, locationSnapshot: JSON.stringify([s.location,s.address,s.room,s.pin,s.arrival]), scheduleSnapshot: JSON.stringify(s.schedule ?? null) }
         kv.put("adminAction", action)
         return { ...action, name: guest?.name, number: guest ? numberedRoster(s).findIndex(g=>g.id===guest.id)+1 : null }
       }
@@ -579,8 +585,8 @@ export class EventWelcomeState {
           for (const [key] of [...kv.list({ prefix: "visit:" })]) kv.delete(key)
           s.visits = 0
         } else if (action.kind === "clear_location") {
-          if (action.locationSnapshot !== JSON.stringify([s.location,s.address,s.room,s.pin])) return { error: "Location details changed. Request a new confirmation." }
-          Object.assign(s, {location:"",address:"",room:"",pin:null,roomReleased:false}); kv.put("locationDraft", null); kv.put("fieldDraft", null)
+          if (action.locationSnapshot !== JSON.stringify([s.location,s.address,s.room,s.pin,s.arrival])) return { error: "Location details changed. Request a new confirmation." }
+          Object.assign(s, {location:"",address:"",room:"",pin:null,arrival:"",roomReleased:false}); kv.put("locationDraft", null); kv.put("fieldDraft", null)
         } else if (action.kind === "clear_times") {
           if (action.scheduleSnapshot !== JSON.stringify(s.schedule ?? null)) return { error: "Event times changed. Request a new confirmation." }
           s.schedule = null; kv.put("fieldDraft", null)
@@ -916,7 +922,7 @@ function eventSection(section) {
     location: ["📍 Location & timing",keyboard(
       [eventButton("🏨 Hotel / venue setup","ew:start")],
       [eventButton("🚪 Update room","ew:field:room"),eventButton("📍 Adjust map pin","ew:field:pin")],
-      [eventButton("📱 Host SMS number","ew:field:phone")],
+      [eventButton("📱 Host SMS number","ew:field:phone"),eventButton("📝 Arrival instructions","ew:field:arrival")],
       [eventButton("📅 Event date","ew:field:date"),eventButton("🕒 Event times","ew:field:times")],
       [eventButton("🌐 Event time zone","ew:field:timezone")],
       [backButton()]
@@ -943,12 +949,13 @@ function eventSection(section) {
   return Object.hasOwn(sections,section) ? sections[section] : null
 }
 function roomMenu(s) {
-  const label=s.hostPhone?"room & phone":"room number"
+  const label=s.arrival?"room & arrival info":s.hostPhone?"room & phone":"room number"
   return keyboard([eventButton(s.roomReleased?`🔒 Hide ${label}`:`🔓 Release ${label}`,s.roomReleased?"ew:room:hide":"ew:room:show")],
     [eventButton("📱 Set host SMS number","ew:field:phone")],
+    [eventButton("📝 Arrival instructions","ew:field:arrival")],
     [eventButton("🎛️ Live controls","ew:controls"),backButton()])
 }
-const roomVisibilityText=s=>`Room: ${s.room||"TBD"}\nHost SMS number: ${s.hostPhone||"Not set"}\n\n${s.roomReleased?"Released to confirmed guests using their RSVP browser.":"Hidden until released."} The phone number is optional and shares the room's release control.`
+const roomVisibilityText=s=>`Room: ${s.room||"TBD"}\nHost SMS number: ${s.hostPhone||"Not set"}\n\nArrival instructions:\n${s.arrival||"Not set"}\n\n${s.roomReleased?"Released to confirmed guests using their RSVP browser.":"Hidden until released."} The optional phone number and arrival instructions share the room's release control.`
 async function sendControls(env,send,chatId) {
   const s = await eventCall(env,"status")
   const icons = {preparing:"🟡",open:"🟢",full:"🟠",ended:"🔴"}
@@ -956,7 +963,7 @@ async function sendControls(env,send,chatId) {
   const rows = [buttons.slice(0,2),buttons.slice(2)]
   rows.push([eventButton(s.rsvpOpen?"🔒 Close RSVPs":"🔓 Open RSVPs",s.rsvpOpen?"ew:rsvp:close":"ew:rsvp:open")],
     [eventButton("👥 Set capacity","ew:field:capacity"),eventButton("🚪 Room visibility","ew:room_menu")],[backButton()])
-  await send(chatId,`Party: ${partyStatuses[s.partyStatus]}\nRSVPs: ${s.rsvpOpen?"Open":"Closed"}\nAt capacity status places new guests on the waitlist. Ending closes RSVPs and hides the room and host SMS number.`,{inline_keyboard:rows}); return true
+  await send(chatId,`Party: ${partyStatuses[s.partyStatus]}\nRSVPs: ${s.rsvpOpen?"Open":"Closed"}\nAt capacity status places new guests on the waitlist. Ending closes RSVPs and hides private arrival details.`,{inline_keyboard:rows}); return true
 }
 
 async function sendVolunteerMenu(env,send,chatId){
@@ -1001,7 +1008,7 @@ async function sendFieldDraft(send, chatId, draft) {
     await send(chatId,(draft.error?`${draft.error}\n\n`:"")+prompt,{inline_keyboard:rows});return true
   }
   if (draft.phase === "review") {
-    const label = {title:"Event title",room:"Room",message:"Welcome text",pin:"Map pin",add:"Add guest",times:"Event times",date:"Event date",timezone:"Event time zone",capacity:"Capacity",contact:"Host contact",phone:"Host SMS number",expectations:"Party expectations",volunteer_limit:"Total volunteer limit",volunteer_positions:"Volunteer positions",role_capacity:"Role capacity percentages"}[draft.kind]
+    const label = {title:"Event title",room:"Room",message:"Welcome text",pin:"Map pin",add:"Add guest",times:"Event times",date:"Event date",timezone:"Event time zone",capacity:"Capacity",contact:"Host contact",phone:"Host SMS number",arrival:"Arrival instructions",expectations:"Party expectations",volunteer_limit:"Total volunteer limit",volunteer_positions:"Volunteer positions",role_capacity:"Role capacity percentages"}[draft.kind]
     const value = draft.kind === "role_capacity" ? draft.value?(topOnlyMode(draft.value)?"100% Top guests; host spot reserved separately":`Top ${draft.value.top}% / Bottom ${draft.value.bottom}%`):"Off" : draft.kind === "volunteer_limit" ? draft.value??"Sum of position limits" : draft.kind === "volunteer_positions" ? draft.value.map(p=>p.name+" | "+p.limit).join("\n")||"(clear)" : draft.kind === "title" ? draft.value || "Welcome" : draft.kind === "pin" ? `${draft.value.lat}, ${draft.value.lon}` : draft.kind === "times" ? scheduleLabel(draft.value) : draft.kind === "date" ? displayDate(draft.value) : draft.kind === "room" ? draft.value || "TBD" : draft.value || "(clear)"
     if (longField(draft.kind) && draft.value) {
       // Send long plain-text previews in Telegram-sized chunks without splitting emoji surrogate pairs.
@@ -1010,7 +1017,7 @@ async function sendFieldDraft(send, chatId, draft) {
       if (chunk) parts.push(chunk)
       for (let i = 0; i < parts.length; i++) await send(chatId, `${label} preview (${i+1}/${parts.length})\n\n${parts[i]}`)
       prompt = `Save and publish the ${label.toLowerCase()} above?`
-    } else prompt = `Review ${label.toLowerCase()}:\n\n${draft.kind === "capacity" && draft.value === null ? "No limit" : value}\n\nSave this change?${draft.kind === "room" ? " Release it separately to show it on the page." : draft.kind==="phone" ? " Changing a number locks the room and phone until you release them again. Clearing it removes only the number." : ""}`
+    } else prompt = `Review ${label.toLowerCase()}:\n\n${draft.kind === "capacity" && draft.value === null ? "No limit" : value}\n\nSave this change?${draft.kind === "room" ? " Release it separately to show it on the page." : draft.kind==="phone" ? " Changing a number locks the room and phone until you release them again. Clearing it removes only the number." : draft.kind==="arrival"?" Visible only to confirmed guests after room release. If the room is already released, saving updates the note immediately.": ""}`
     rows.push([{text:"Save",callback_data:`ew:save_field:${draft.token}`}])
     if (longField(draft.kind)) rows.push([{text:"Continue editing",callback_data:`ew:resume_message:${draft.token}`}])
   } else if (draft.kind === "times") {
@@ -1047,7 +1054,7 @@ async function sendFieldDraft(send, chatId, draft) {
     if (draft.parts.length) rows.push([{text:`Review ${label.toLowerCase()}`,callback_data:`ew:review_message:${draft.token}`},{text:"Undo last part",callback_data:`ew:undo_message:${draft.token}`}])
     rows.push([{text:`Clear ${label.toLowerCase()}`,callback_data:`ew:clear_message:${draft.token}`}])
   } else {
-    prompt = {timezone:`Current time zone: ${draft.current}. Enter an IANA time zone, for example America/New_York (Atlanta), Europe/London or Europe/Brussels.`,title:`Current title: ${draft.current}\n\nEnter the new event title (up to 100 characters, emoji welcome), or - to restore Welcome.`,room:"Enter the room or suite number, or select Room TBD.",pin:"Enter latitude and longitude, separated by a space or comma. Example: 33.76, -84.39",add:"Enter the guest's name or unique handle.",capacity:"Enter the total capacity, including Ruff, or - for no limit.",contact:"Enter the Telegram handle to display publicly, or - to hide it.",phone:`Current SMS number: ${draft.current||"Not set"}. Enter your 10-digit US number or international number with +country code, or - to remove it. Only confirmed guests can see it after room release.`,volunteer_limit:`Current total: ${draft.current??"Sum of positions"}. Enter 1–500 or - for automatic total.`,volunteer_positions:`Send the full list of positions, one per line, including slots. Example:\nCheck-in | 2\nCleanup | 3\n\nCurrent:\n${(draft.current instanceof Array?draft.current:[]).map(p=>p.name+" | "+p.limit).join("\n")||"None"}\n\nSend - to clear unoccupied positions.`}[draft.kind]
+    prompt = {timezone:`Current time zone: ${draft.current}. Enter an IANA time zone, for example America/New_York (Atlanta), Europe/London or Europe/Brussels.`,title:`Current title: ${draft.current}\n\nEnter the new event title (up to 100 characters, emoji welcome), or - to restore Welcome.`,room:"Enter the room or suite number, or select Room TBD.",pin:"Enter latitude and longitude, separated by a space or comma. Example: 33.76, -84.39",add:"Enter the guest's name or unique handle.",capacity:"Enter the total capacity, including Ruff, or - for no limit.",contact:"Enter the Telegram handle to display publicly, or - to hide it.",arrival:`Current arrival instructions:\n${draft.current||"Not set"}\n\nSend a message with the floor, elevator, entrance or other arrival details (up to ${ARRIVAL_LIMIT} characters, line breaks and emoji welcome). Enter - to clear. Only confirmed guests can view these after room release.`,phone:`Current SMS number: ${draft.current||"Not set"}. Enter your 10-digit US number or international number with +country code, or - to remove it. Only confirmed guests can see it after room release.`,volunteer_limit:`Current total: ${draft.current??"Sum of positions"}. Enter 1–500 or - for automatic total.`,volunteer_positions:`Send the full list of positions, one per line, including slots. Example:\nCheck-in | 2\nCleanup | 3\n\nCurrent:\n${(draft.current instanceof Array?draft.current:[]).map(p=>p.name+" | "+p.limit).join("\n")||"None"}\n\nSend - to clear unoccupied positions.`}[draft.kind]
     if (draft.kind === "room") rows.push([{text:"Room TBD",callback_data:`ew:room_tbd:${draft.token}`}])
   }
   rows.push([{text:"Cancel",callback_data:`ew:cancel_field:${draft.token}`}])
@@ -1147,7 +1154,7 @@ async function sendGuestPage(env, send, chatId, requestedPage = 0) {
 async function sendAdminPrompt(env, send, chatId, kind, id) {
   const action = await eventCall(env, "admin_prompt", { kind, id })
   if (action.error) { await send(chatId, action.error); return true }
-  const prompt = kind === "archive" ? "Archive this event's aggregate statistics and clear all current details, visits, guest records and contacts? The page will reset with RSVPs closed. This cannot be undone." : kind === "remove" ? `Remove guest #${action.number}: ${action.name}?` : kind === "clear_guests" ? `Clear all ${action.guestCount} guest RSVPs, including their Telegram usernames and group preferences? Ruff remains counted as host. This cannot be undone.` : kind === "clear_visits" ? `Reset the event visit counter from ${action.visits} to zero and clear its visit records? This cannot be undone.` : kind === "clear_times" ? "Clear the published start and end times?" : "Clear the published hotel, address, room and map pin?"
+  const prompt = kind === "archive" ? "Archive this event's aggregate statistics and clear all current details, visits, guest records and contacts? The page will reset with RSVPs closed. This cannot be undone." : kind === "remove" ? `Remove guest #${action.number}: ${action.name}?` : kind === "clear_guests" ? `Clear all ${action.guestCount} guest RSVPs, including their Telegram usernames and group preferences? Ruff remains counted as host. This cannot be undone.` : kind === "clear_visits" ? `Reset the event visit counter from ${action.visits} to zero and clear its visit records? This cannot be undone.` : kind === "clear_times" ? "Clear the published start and end times?" : "Clear the hotel, address, room, map pin and arrival instructions?"
   const label = {archive:"Yes, archive and reset",remove:"Remove guest",clear_guests:"Yes, clear all guests",clear_visits:"Yes, reset visits",clear_times:"Yes, clear times",clear_location:"Yes, clear location"}[kind]
   await send(chatId, `${prompt}\n\nThis only affects the event page. Ruff Beacon remains unchanged.`, { inline_keyboard: [[{ text: label, callback_data: `ew:confirm:${action.token}` }], [{ text: "Cancel", callback_data: `ew:abort:${action.token}` }]] })
   return true
@@ -1236,7 +1243,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
   }
   const check = /^ew:check:(\d+):([01])$/.exec(callback)
   if (check) { const result=await eventCall(env,"check_in",{id:Number(check[1]),value:check[2]==="1"}); if(result.error) await send(chatId,result.error); return sendGuestPage(env,send,chatId) }
-  const field = /^ew:field:(title|room|message|pin|add|times|date|capacity|contact|phone|expectations|timezone|volunteer_limit|volunteer_positions|role_capacity|clear_waitlist)$/.exec(callback)
+  const field = /^ew:field:(title|room|message|pin|add|times|date|capacity|contact|phone|arrival|expectations|timezone|volunteer_limit|volunteer_positions|role_capacity|clear_waitlist)$/.exec(callback)
   if (field) return sendFieldDraft(send, chatId, await eventCall(env,"field_start",{kind:field[1]}))
   const waitlistOrder=/^ew:wo:(role|fifo):([a-f0-9-]{36})$/.exec(callback)
   if(waitlistOrder){const draft=await eventCall(env,"field_waitlist_order",{token:waitlistOrder[2],order:waitlistOrder[1]});return sendFieldDraft(send,chatId,draft||{error:"Waitlist promotion expired. Open Clear waitlist again."})}
@@ -1277,7 +1284,7 @@ export async function handleEventCallback(callback, env, send, answer, chatId, c
     else if(result.saved==="role_capacity"){await sendPromotionReport(send,chatId,result);return handleEventCallback("ew:role_options",env,send,async()=>{},chatId,callbackId)}
     else if(result.saved==="capacity"&&result.promotedGuests?.length)await sendPromotionReport(send,chatId,result)
     else if (result.saved?.startsWith("volunteer_")) return sendVolunteerMenu(env,send,chatId)
-    else if(result.saved==="phone")await send(chatId,roomVisibilityText(result),roomMenu(result))
+    else if(result.saved==="phone"||result.saved==="arrival")await send(chatId,roomVisibilityText(result),roomMenu(result))
     else if (result.saved === "room") await send(chatId,`Room saved. ${!result.room ? "Room TBD." : result.roomReleased ? "Currently visible." : "Use Release room number to show it."}`,roomMenu(result))
     else await send(chatId,`Event updated.\n${EVENT_URL}`,eventMenu())
     return true
@@ -1356,7 +1363,7 @@ export async function handleEventCommand(message, env, send, chatId) {
       const s=await eventCall(env,"status")
       await send(chatId,roomVisibilityText(s),roomMenu(s)); return true
     }
-    case "/event_title": case "/event_capacity": case "/event_contact": case "/event_phone": case "/event_expectations": case "/event_timezone": {
+    case "/event_title": case "/event_capacity": case "/event_contact": case "/event_phone": case "/event_arrival": case "/event_expectations": case "/event_timezone": {
       const draft=await eventCall(env,"field_start",{kind:command.slice(7)})
       return sendFieldDraft(send,chatId,arg?await eventCall(env,"field_enter",{token:draft.token,value:arg}):draft)
     }
