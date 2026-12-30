@@ -1,5 +1,6 @@
 import { API_PREFIX, BASE_URL, LEGACY_BASE_URL, EVENT_PATH, LEGACY_PATH, LEGACY_EVENT_ID, eventApi, eventEnv, registryCall, validSlug } from "./event-registry.js"
-import { publicEvent } from "./event-welcome.js"
+import { decodeArtwork } from "./event-artwork.js"
+import { eventCall, publicEvent } from "./event-welcome.js"
 const privateHeaders={"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow, noarchive","Referrer-Policy":"no-referrer"}
 // The legacy path remains supported through FWA; the API and event identities stay unchanged.
 export function eventPageRedirect(request){
@@ -30,13 +31,21 @@ export function renderEventPage(html,event,origin="https://ruffthe.dog"){
   return html.replace(`data-event-api="${API_PREFIX}${LEGACY_EVENT_ID}"`,`data-event-api="${eventApi(event)}" data-event-url="${origin}${EVENT_PATH}${event.slug}"`)
 }
 export async function routedEventApi(request,env,ctx){
-  const path=new URL(request.url).pathname
+  const url=new URL(request.url),artwork=url.pathname.endsWith("/artwork")
+  const path=artwork?url.pathname.slice(0,-8):url.pathname
   const legacy=path===API_PREFIX+LEGACY_EVENT_ID
   const match=new RegExp(`^${API_PREFIX}e([2-9]|[1-9][0-9]{1,8})$`).exec(path)
   if(!legacy&&!match)return new Response("Event not found",{status:404,headers:privateHeaders})
   try{
     const r=await registryCall(env),event=r.events.find(e=>e.id===(legacy?"1":match[1])&&e.published&&!e.deleting)
     if(!event)return new Response("Event not found",{status:404,headers:privateHeaders})
+    if(artwork){
+      if(!["GET","HEAD"].includes(request.method))return new Response("Method not allowed",{status:405,headers:privateHeaders})
+      const result=await eventCall(eventEnv(env,event),"artwork_read")
+      const image=decodeArtwork(result?.image)
+      if(!image||url.searchParams.get("v")!==result.version)return new Response("Artwork not found",{status:404,headers:privateHeaders})
+      return new Response(request.method==="HEAD"?null:image.bytes,{headers:{...privateHeaders,"Content-Type":image.type,"X-Content-Type-Options":"nosniff"}})
+    }
     return publicEvent(request,eventEnv(env,event),ctx)
   }catch{return new Response("Event unavailable",{status:503,headers:privateHeaders})}
 }

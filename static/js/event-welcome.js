@@ -251,6 +251,16 @@ function render(s) {
   const title = typeof s.title === "string" && s.title.trim() ? s.title : "Welcome";
   $("event-title").textContent = title;
   document.title = `${title} | Ruff the Dog`;
+  const artwork=$("event-artwork");
+  if(artwork){
+    const version=validReceipt(s.artworkVersion)?s.artworkVersion:null;
+    if(version){
+      const src=`${api}/artwork?v=${encodeURIComponent(version)}`;
+      if(artwork.getAttribute("src")!==src){artwork.hidden=true;artwork.onload=()=>{if(artwork.getAttribute("src")===src)artwork.hidden=false;};artwork.onerror=()=>{artwork.hidden=true;};artwork.src=src;}
+      artwork.alt=`${title} event artwork`;
+    }else{artwork.hidden=true;artwork.removeAttribute("src");}
+  }
+  if($("announcement-card")){$("announcement-card").hidden=!s.announcement;showMultiline("event-announcement",s.announcement);}
   showText("party-status", ({preparing:"Party in preparation",open:"Party open for arrivals",full:"Party at capacity",ended:"Party has ended"})[s.partyStatus] || "");
   $("bookmark-reminder").hidden = s.partyStatus === "ended";
   $("guest-count").textContent = fmt.format(s.confirmed);

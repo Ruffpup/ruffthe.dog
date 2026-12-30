@@ -89,6 +89,7 @@ export function createTelegram(env) {
     return telegram("sendDocument",form)
   }
   return { sendMessage, editMessage, answerCallback, sendDocument,
+    getFile:fileId=>telegram("getFile",{file_id:fileId}),
     enablePartyJoinRequests:()=>telegram("setWebhook",{url:`https://ruffthe.dog/telegram/party/${env.TELEGRAM_WEBHOOK_SECRET}`,secret_token:env.TELEGRAM_WEBHOOK_HEADER_SECRET,allowed_updates:["message","callback_query","chat_join_request"]}),
     createGroupInvite:chatId=>telegram("createChatInviteLink",{chat_id:chatId,name:"Ruff Events RSVPs",creates_join_request:true}),
     revokeGroupInvite:(chatId,invite)=>telegram("revokeChatInviteLink",{chat_id:chatId,invite_link:invite}),

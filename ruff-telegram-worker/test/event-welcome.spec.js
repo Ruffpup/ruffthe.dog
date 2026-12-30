@@ -18,6 +18,75 @@ const request = body => new Request(`https://ruffthe.dog${EVENT_API}`, body ? { 
 const configureParty = env => Object.assign(env,{PARTY_TELEGRAM_BOT_TOKEN:"party-token",PARTY_TELEGRAM_WEBHOOK_SECRET:"party-path",PARTY_TELEGRAM_WEBHOOK_HEADER_SECRET:"party-header"})
 const webhook = (path,secret,body) => new Request(`https://ruffthe.dog/telegram/${path}`,{method:"POST",headers:{"X-Telegram-Bot-Api-Secret-Token":secret},body:JSON.stringify(body)})
 
+describe("event artwork and Event Day",()=>{
+  const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII="
+  it("uploads through the authenticated Telegram webhook and keeps images isolated from private guest data",async()=>{
+    const {env}=harness();configureParty(env)
+    const calls=[]
+    const fetchMock=vi.fn(async(url,init)=>{
+      if(String(url).includes("/file/bot"))return new Response(Uint8Array.from(atob(png),c=>c.charCodeAt(0)))
+      const body=JSON.parse(init.body);calls.push(body)
+      return Response.json({ok:true,result:String(url).endsWith("/getFile")?{file_path:"photos/demo.png",file_size:68}:{message_id:1}})
+    })
+    vi.stubGlobal("fetch",fetchMock)
+    const hook=update=>worker.fetch(webhook("party/party-path","party-header",update),env),chat={id:42,type:"private"},from={id:42}
+    const click=data=>hook({callback_query:{id:"cb",data,from,message:{chat,message_id:1}}})
+    const image={photo:[{file_id:"test",width:1,height:1,file_size:68}],chat,from}
+    try{
+      await eventCall(env,"rsvp",{name:"Existing guest"})
+      await click("ew:artwork:start")
+      expect((await hook({message:{...image,from:{id:9}}})).status).toBe(403)
+      expect((await hook({message:image})).status).toBe(200)
+      expect(calls.at(-1).text).toContain("Artwork saved")
+      const s=await eventCall(env,"status")
+      expect(s.confirmed).toBe(2)
+      const url=`https://ruffthe.dog${EVENT_API}/artwork?v=${s.artworkVersion}`
+      const response=await worker.fetch(new Request(url),env)
+      expect(response.status).toBe(200)
+      expect(response.headers.get("Content-Type")).toBe("image/png")
+      expect(await response.arrayBuffer()).toEqual(Uint8Array.from(atob(png),c=>c.charCodeAt(0)).buffer)
+      expect((await worker.fetch(new Request("https://ruffthe.dog/telegram/event-welcome/e2/artwork?v="+s.artworkVersion),env)).status).toBe(404)
+      const publicStatus=await (await worker.fetch(request(),env)).json()
+      expect(publicStatus.artworkVersion).toBe(s.artworkVersion)
+      expect(JSON.stringify(publicStatus)).not.toContain(png)
+      await click("ew:artwork:start")
+      const draft=await eventCall(env,"artwork_status")
+      expect((await eventCall(env,"artwork_save",{token:draft.pending,image:btoa("not an image")})).error).toBeTruthy()
+      expect((await eventCall(env,"status")).artworkVersion).toBe(s.artworkVersion)
+      await click("ew:art:cancel:"+draft.pending)
+      expect((await eventCall(env,"artwork_save",{token:draft.pending,image:png})).error).toBeTruthy()
+      await click("ew:art:remove:"+s.artworkVersion)
+      expect((await eventCall(env,"status")).artworkVersion).toBe(s.artworkVersion)
+      await click("ew:art:yes:"+s.artworkVersion)
+      expect((await worker.fetch(new Request(url),env)).status).toBe(404)
+      expect((await eventCall(env,"status")).confirmed).toBe(2)
+    }finally{vi.unstubAllGlobals()}
+  })
+  it("shows Event Day counts, checks guests in and out, and publishes then clears an announcement",async()=>{
+    const {env}=harness()
+    await eventCall(env,"rsvp",{name:"Existing guest"})
+    const messages=[],send=async(chatId,text,markup)=>messages.push({text,markup}),answer=async()=>{}
+    const click=callback=>handleEventCallback(callback,env,send,answer,42,"cb")
+    await click("ew:day")
+    expect(messages.at(-1).text).toContain("Tracked occupancy: 1")
+    await click("ew:day_guests:0")
+    expect(messages.at(-1).text).toContain("Existing guest")
+    await click("ew:day_check:1:1:0")
+    expect(messages.at(-1).text).toContain("Checked in: 1 / 1")
+    await click("ew:day")
+    expect(messages.at(-1).text).toContain("Tracked occupancy: 2")
+    await click("ew:day_check:1:0:0")
+    expect(messages.at(-1).text).toContain("Checked in: 0 / 1")
+    await click("ew:field:announcement")
+    await handleEventCommand("Doors open!\nPlease check the event page.",env,send,42)
+    const save=messages.at(-1).markup.inline_keyboard.flat().find(b=>b.text==="Save")
+    expect(save).toBeTruthy()
+    await click(save.callback_data)
+    expect((await (await worker.fetch(request(),env)).json()).announcement).toBe("Doors open!\nPlease check the event page.")
+    await eventCall(env,"party_status",{value:"ended"})
+    expect((await (await worker.fetch(request(),env)).json()).announcement).toBe("")
+  })
+})
 describe("independent event welcome", () => {
   it("renders calendar tiles with dates and sorts listed events by date then venue-local start time, with TBD last",async()=>{
     const {env}=harness()
@@ -909,12 +978,13 @@ describe("independent event welcome", () => {
     expect(EVENT_URL).toBe("https://ruffthe.dog/ruffevents/")
     expect(send.mock.calls[0][1]).toContain(EVENT_URL)
     const root = send.mock.calls[0][2].inline_keyboard.flat()
-    expect(root).toHaveLength(8)
+    expect(root).toHaveLength(9)
+    expect(root.some(b=>b.callback_data==="ew:day")).toBe(true)
     expect(root.some(b=>b.url===EVENT_URL)).toBe(true)
     expect(root.some(b=>b.callback_data==="ew:status")).toBe(true)
     expect(root.some(b=>b.callback_data?.startsWith("ew:clear_"))).toBe(false)
     const actions = {
-      "ew:section:details":["ew:field:title","ew:field:message","ew:field:expectations","ew:field:contact"],
+      "ew:section:details":["ew:artwork","ew:field:title","ew:field:message","ew:field:expectations","ew:field:contact"],
       "ew:section:location":["ew:start","ew:field:times","ew:field:date","ew:field:room","ew:field:pin"],
       "ew:section:guests":["ew:guests:0","ew:group","ew:field:add","ew:preferences"],
       "ew:controls":["ew:party:preparing","ew:party:open","ew:party:full","ew:party:ended","ew:rsvp:close","ew:field:capacity","ew:room_menu"],

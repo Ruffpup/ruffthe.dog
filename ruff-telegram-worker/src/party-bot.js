@@ -1,4 +1,5 @@
 import { authorizeRequest, partyCredentials, PARTY_WEBHOOK_PREFIX } from "./auth.js"
+import { downloadArtwork } from "./event-artwork.js"
 import { createTelegram } from "./telegram.js"
 import { eventCall, handleEventCommand, handleEventCallback } from "./event-welcome.js"
 import { registryCall, eventEnv, eventUrl, scopedSend, scopeKeyboard } from "./event-registry.js"
@@ -138,9 +139,24 @@ export async function partyWebhook(request, env) {
       if(!target){await answerCallback(callback.id,"Event not found.");return new Response("ok")}
       const scoped=eventEnv(env,target)
       if(callback.data.startsWith("ew:")||match)await registryCall(env,"registry_select",{id:target.id})
+      if((match?match[2]:callback.data)==="ew:artwork:start"){
+        for(const e of registry.events.filter(e=>e.id!==target.id&&!e.deleting)){
+          const other=eventEnv(env,e),status=await eventCall(other,"artwork_status")
+          if(status.pending)await eventCall(other,"artwork_cancel",{token:status.pending})
+        }
+      }
       if (!await handleEventCallback(match?match[2]:callback.data,scoped,scopedSend(scoped,sendMessage),answerCallback,callback.message.chat.id,callback.id)) {
         await answerCallback(callback.id,"Use /event for Ruff Events controls.")
       }
+    } else if(message&&(message.photo||message.document)){
+      if(!selected){await showEvents(env,sendMessage,message.chat.id);return new Response("ok")}
+      const send=scopedSend(selected,sendMessage),status=await eventCall(selected,"artwork_status")
+      if(!status.pending){await send(message.chat.id,"Open Event details → Event artwork → Upload artwork first.",keys([button("🎨 Event artwork","ew:artwork")]));return new Response("ok")}
+      try{
+        const image=await downloadArtwork(credentials,message)
+        const result=await eventCall(selected,"artwork_save",{token:status.pending,image})
+        await send(message.chat.id,result.error||`✅ Artwork saved for ${active.slug}.`,keys([button("🎨 Event artwork","ew:artwork"),button("Event menu","ew:menu")]))
+      }catch{await send(message.chat.id,"Could not upload artwork. Send JPEG, PNG or WebP under 1 MB; previous artwork is unchanged.",keys([button("🎨 Event artwork","ew:artwork")]))}
     } else if (message && typeof message.text === "string" && message.text.trim()) {
       const value = message.text.trim().replace(/^(\/\w+)@\w+(?=\s|$)/,"$1")
       const command = /^\/(start|help)(?:\s|$)/.test(value) ? "/event" : value

@@ -34,9 +34,11 @@ const demoInvite=id=>`https://t.me/+local_preview_${Math.abs(id)}`
 const selectedEvent=async()=>{const r=await registryCall(env);return r.events.find(e=>e.id===r.active)}
 const demoUsers=new Map()
 globalThis.fetch = async (url,init) => {
-  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|setWebhook|createChatInviteLink|revokeChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
+  if(String(url)==="https://api.telegram.org/file/botlocal-fake-token/photos/demo.png")return new Response(await readFile(new URL("../static/ruffevents/logo.png",import.meta.url)),{headers:{"Content-Type":"image/png"}})
+  const method = String(url).match(/^https:\/\/api\.telegram\.org\/botlocal-fake-token\/(sendMessage|answerCallbackQuery|getFile|setWebhook|createChatInviteLink|revokeChatInviteLink|approveChatJoinRequest|declineChatJoinRequest)$/)?.[1]
   if (!method) throw new Error("External requests disabled in local preview")
   const body = JSON.parse(init.body)
+  if(method==="getFile")return Response.json({ok:true,result:{file_path:"photos/demo.png",file_size:14507}})
   if (method === "sendMessage") log(body.text,body.reply_markup?.inline_keyboard || body.reply_markup?.keyboard?.map(row=>row.map(b=>({text:b.request_chat?`${b.text} (demo group)`:b.text,callback_data:b.request_chat?`preview:group:${b.request_chat.request_id}`:undefined}))) || [])
   else if (method === "createChatInviteLink") return Response.json({ok:true,result:{invite_link:demoInvite(body.chat_id),creates_join_request:true}})
   else if (body.text) log(body.text,[],"notice")
@@ -89,7 +91,8 @@ async function handleRequest(req,res){
       if (typeof input.text === "string" && input.text.trim()) {
         log(input.text,[],"user")
         const previewJoin=/^\/preview_join\s+@?([A-Za-z0-9_]{1,32})$/.exec(input.text)
-        if(previewJoin){
+        if(input.text.trim()==="/preview_artwork"){update={message:{chat:localChat,from:sender,photo:[{file_id:"demo",width:512,height:512,file_size:14507}]}}}
+        else if(previewJoin){
           const username=previewJoin[1].toLowerCase();if(!demoUsers.has(username))demoUsers.set(username,1000+demoUsers.size)
           const group=groupFor(await selectedEvent());update={chat_join_request:{chat:group,from:{id:demoUsers.get(username),username},invite_link:{invite_link:demoInvite(group.id)}}}
         }else update={message:{chat:input.text.trim()==="/event_connect"?groupFor(await selectedEvent()):localChat,from:sender,text:input.text}}
@@ -152,6 +155,16 @@ async function selfTest(){
   const last=messages.at(-1),button=last.keyboard.flat().find(b=>b.callback_data)
   assert.ok(button)
   assert.equal((await call("/_preview/bot",{id:last.id,callback:button.callback_data})).status,200)
+  await call("/_preview/bot",{text:"/event_artwork"})
+  let artMenu=messages.at(-1)
+  await call("/_preview/bot",{id:artMenu.id,callback:"ew:artwork:start"})
+  await call("/_preview/bot",{text:"/preview_artwork"})
+  const artVersion=JSON.parse((await call(EVENT_API)).text).artworkVersion
+  assert.ok(artVersion)
+  assert.equal((await call(EVENT_API+"/artwork?v="+artVersion)).headers["Content-Type"],"image/png")
+  assert.equal((await call("/telegram/event-welcome/e2/artwork?v="+artVersion)).status,404)
+  await call("/_preview/bot",{text:"/event_day"})
+  assert.match(messages.at(-1).text,/Tracked occupancy: 1/)
   const receipts=Array.from({length:3},()=>randomUUID())
   for(let i=0;i<receipts.length;i++){
     const response=await call(EVENT_API,{action:"rsvp",name:`Test ${i+1}`,receipt:receipts[i],rolePreferences:["Vers"]})
@@ -240,7 +253,7 @@ async function selfTest(){
   assert.equal(JSON.parse((await call(thirdApi,{action:"attendance_status",receipt:firstWaiting})).text).attendance,"confirmed")
   assert.equal(JSON.parse((await call(thirdApi,{action:"attendance_status",receipt:secondWaiting})).text).attendance,"waitlisted")
   assert.equal(JSON.parse((await call(EVENT_API)).text).confirmed,4)
-  console.log("Local preview self-test passed: guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records, dynamic event directory, permanent deletion, slug reuse, and manual waitlist promotion.")
+  console.log("Local preview self-test passed: event artwork, Event Day, guest page, bot commands/buttons, RSVP and crew cancellation alerts, separate event pages, draft publishing, isolated guest records, dynamic event directory, permanent deletion, slug reuse, and manual waitlist promotion.")
 }
 
 if(process.argv.includes("--self-test")) await selfTest()
